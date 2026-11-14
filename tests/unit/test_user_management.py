@@ -2,7 +2,7 @@
 import pytest
 
 from app.core.rate_limit import limiter
-from app.db.models import Department, Role, User
+from app.db.models import Department, DoctorProfile, Role, User
 from app.modules.auth.security import hash_password
 
 
@@ -131,6 +131,35 @@ def test_admin_can_create_staff_account(client, staff_setup):
     assert "password_hash" not in data
     assert "password" not in data
 
+
+def test_creating_doctor_account_creates_doctor_profile(
+    client, staff_setup, db
+):
+    login_response = login_as_admin(client)
+    csrf_token = login_response.json()["csrf_token"]
+
+    response = client.post(
+        "/api/v1/users",
+        headers={"X-CSRF-Token": csrf_token},
+        json={
+            "full_name": "Profile Test Doctor",
+            "username": "profile.doctor",
+            "password": "ProfileDoctorPassword!123",
+            "role_id": staff_setup["doctor_role"].id,
+            "department_id": staff_setup["department"].id,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+    created_user_id = response.json()["id"]
+
+    profile = db.query(DoctorProfile).filter_by(
+        user_id=created_user_id
+    ).one_or_none()
+
+    assert profile is not None
+    assert profile.consultation_fee == 0
 
 def test_create_staff_requires_csrf(client, staff_setup):
     login_as_admin(client)

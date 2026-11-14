@@ -46,8 +46,13 @@ router = APIRouter(
 def register_patient(
     data: RegisterPatientWithVisit,
     db: Session = Depends(get_db),
+    current_user: UserPublic = Depends(get_current_user),
 ):
-    return register_patient_with_first_visit(db, data)
+    return register_patient_with_first_visit(
+        db=db,
+        data=data,
+        actor_user_id=current_user.id,
+    )
 
 
 @router.get(
@@ -86,9 +91,13 @@ def create_existing_patient_visit(
     patient_business_id: str,
     data: CreateVisitRequest,
     db: Session = Depends(get_db),
+    current_user: UserPublic = Depends(get_current_user),
 ):
     return create_visit_for_existing_patient(
-        db, patient_business_id, data
+        db=db,
+        patient_business_id=patient_business_id,
+        data=data,
+        actor_user_id=current_user.id,
     )
 
 

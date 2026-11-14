@@ -258,6 +258,20 @@ def test_receptionist_can_update_phone_and_register_patient(client, db, hospital
     assert reg_data["patient"]["patient_name"] == "New Registered Patient"
     assert reg_data["visit"]["doctor_id"] == hospital_setup["doctor_one"].id
 
+    visit_id = reg_data["visit"]["id"]
+
+    history = (
+        db.query(VisitStatusHistory)
+        .filter(VisitStatusHistory.visit_pk == visit_id)
+        .all()
+    )
+
+    assert len(history) == 1
+    assert history[0].changed_by_user_id == hospital_setup["receptionist"].id
+    assert history[0].from_status == "Created"
+    assert history[0].to_status == "Receptionist"
+    assert history[0].reason == "Visit created"
+
 
 def test_doctor_cannot_register_patient(client, hospital_setup):
     csrf_token = login_helper(client, "dr.one", "DoctorPass!1")
@@ -274,3 +288,34 @@ def test_doctor_cannot_register_patient(client, hospital_setup):
     )
     assert res.status_code == 403
     assert res.json()["detail"] == "You do not have permission to perform this action."
+
+
+def test_receptionist_walk_in_visit_creates_initial_history(
+    client, db, hospital_setup
+):
+    csrf_token = login_helper(client, "recep.one", "RecepPass!1")
+
+    response = client.post(
+        f"/api/v1/patients/{hospital_setup['patient_one'].patient_id}/visits",
+        headers={"X-CSRF-Token": csrf_token},
+        json={
+            "doctor_id": hospital_setup["doctor_one"].id,
+            "priority": "Normal",
+        },
+    )
+
+    assert response.status_code == 201
+
+    visit_id = response.json()["visit"]["id"]
+
+    history = (
+        db.query(VisitStatusHistory)
+        .filter(VisitStatusHistory.visit_pk == visit_id)
+        .all()
+    )
+
+    assert len(history) == 1
+    assert history[0].changed_by_user_id == hospital_setup["receptionist"].id
+    assert history[0].from_status == "Created"
+    assert history[0].to_status == "Receptionist"
+    assert history[0].reason == "Visit created"

@@ -7,13 +7,12 @@ ALLOWED_TRANSITIONS = {
         "Receptionist": {"With Doctor"},
     },
     "With Doctor": {
-        "Doctor": {
-            "Lab Tests",
-            "Pharmacy",
-            "Printing",
-            "Completed",
-        },
+    "Doctor": {
+        "Lab Tests",
+        "Pharmacy",
+        "Printing",
     },
+},
     "Lab Tests": {
         "Lab Assistant": {"With Doctor"},
         "Pathologist": {"With Doctor"},

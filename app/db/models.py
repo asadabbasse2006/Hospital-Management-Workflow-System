@@ -2,6 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    UniqueConstraint,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -88,17 +89,17 @@ class Patient(Base):
     __table_args__ = (
         CheckConstraint(
             """
-            COALESCE(NULLIF(BTRIM(cnic), ''), '') <> ''
-            OR COALESCE(NULLIF(BTRIM(phone), ''), '') <> ''
+            COALESCE(NULLIF(trim(cnic), ''), '') <> ''
+            OR COALESCE(NULLIF(trim(phone), ''), '') <> ''
             """,
             name="patient_has_cnic_or_phone",
         ),
         CheckConstraint(
-            "cnic IS NULL OR BTRIM(cnic) <> ''",
+            "cnic IS NULL OR trim(cnic) <> ''",
             name="cnic_not_blank",
         ),
         CheckConstraint(
-            "phone IS NULL OR BTRIM(phone) <> ''",
+            "phone IS NULL OR trim(phone) <> ''",
             name="phone_not_blank",
         ),
     )
@@ -141,7 +142,7 @@ class Appointment(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('Pending', 'Booked', 'Completed')",
+            "status IN ('Pending', 'Booked', 'Arrived', 'Completed')",
             name="valid_appointment_status",
         ),
         Index(
@@ -200,6 +201,10 @@ class Visit(Base):
             "patient_id",
             "created_at",
         ),
+        UniqueConstraint(
+            "appointment_id",
+            name="uq_visits_appointment_id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -212,6 +217,16 @@ class Visit(Base):
     patient_id: Mapped[int] = mapped_column(
         ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False
     )
+
+    appointment_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "appointments.id",
+            ondelete="RESTRICT",
+            name="fk_visits_appointment_id_appointments",
+        ),
+        nullable=True,
+    )
+
     doctor_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
@@ -246,6 +261,75 @@ class IdSequence(Base):
     name: Mapped[str] = mapped_column(String(80), primary_key=True)
     value: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("0")
+    )
+
+
+class Consultation(Base):
+    __tablename__ = "consultations"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "visit_id",
+            name="uq_consultations_visit_id",
+        ),
+        CheckConstraint(
+            "status IN ('Draft', 'Completed')",
+            name="valid_consultation_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    visit_id: Mapped[int] = mapped_column(
+        ForeignKey("visits.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    doctor_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    chief_complaint: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    history_of_present_illness: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    examination_notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    diagnosis: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    treatment_plan: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    follow_up_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    status: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        server_default=text("'Draft'"),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
 

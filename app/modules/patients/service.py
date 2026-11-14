@@ -113,12 +113,16 @@ def _new_visit(
     patient: Patient,
     doctor_id: int,
     priority: str,
+    actor_user_id: int,
+    appointment_id: int | None = None,
 ) -> Visit:
+    """Create a Visit and its initial status-history record."""
     _require_active_doctor(db, doctor_id)
 
     visit = Visit(
         visit_id=_next_visit_id(db),
         patient_id=patient.id,
+        appointment_id=appointment_id,
         doctor_id=doctor_id,
         parent_visit_id=None,
         status="Receptionist",
@@ -127,17 +131,28 @@ def _new_visit(
     db.add(visit)
     db.flush()
 
-    return visit
+    db.add(
+        VisitStatusHistory(
+            visit_pk=visit.id,
+            changed_by_user_id=actor_user_id,
+            from_status="Created",
+            to_status="Receptionist",
+            reason="Visit created",
+        )
+    )
+    db.flush()
 
+    return visit
 
 
 def register_patient_with_first_visit(
     db: Session,
     data: RegisterPatientWithVisit,
+    actor_user_id: int,
 ) -> PatientVisitResponse:
     """Create a patient and first visit in one transaction."""
     try:
-        _require_active_doctor(db, data.doctor_id)
+
         _ensure_patient_does_not_exist(
             db,
             data.cnic,
@@ -158,16 +173,14 @@ def register_patient_with_first_visit(
         db.add(patient)
         db.flush()
 
-        visit = Visit(
-            visit_id=_next_visit_id(db),
-            patient_id=patient.id,
+        visit = _new_visit(
+            db=db,
+            patient=patient,
             doctor_id=data.doctor_id,
-            parent_visit_id=None,
-            status="Receptionist",
             priority=data.priority,
+            actor_user_id=actor_user_id,
         )
-        db.add(visit)
-        db.flush()
+
 
         result = PatientVisitResponse(
             patient=PatientRead.model_validate(patient),
@@ -197,6 +210,7 @@ def create_visit_for_existing_patient(
     db: Session,
     patient_business_id: str,
     data: CreateVisitRequest,
+    actor_user_id: int,
 ) -> PatientVisitResponse:
     """Create another visit without creating a duplicate patient."""
     try:
@@ -217,6 +231,7 @@ def create_visit_for_existing_patient(
             patient=patient,
             doctor_id=data.doctor_id,
             priority=data.priority,
+            actor_user_id=actor_user_id,
         )
 
         result = PatientVisitResponse(

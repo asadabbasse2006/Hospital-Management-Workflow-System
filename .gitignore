@@ -11,3 +11,15 @@ __pycache__/
 # Test coverage and IDE settings
 .coverage
 .idea/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+.vite/
+
+# Local SQLite databases
+*.db
+*.sqlite
+*.sqlite3

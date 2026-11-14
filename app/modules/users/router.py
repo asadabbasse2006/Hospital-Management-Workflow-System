@@ -59,6 +59,17 @@ def create_user(
     return service.create_staff(db, data)
 
 
+@router.get("/roles")
+def list_roles(
+    _admin: AdminUser,
+    db: Session = Depends(get_db),
+):
+    from app.db.models import Role
+    from sqlalchemy import select
+    roles = db.execute(select(Role).order_by(Role.id)).scalars().all()
+    return [{"id": r.id, "name": r.name} for r in roles]
+
+
 @router.get("/{user_id}", response_model=UserPublic)
 def get_user(
     user_id: int,

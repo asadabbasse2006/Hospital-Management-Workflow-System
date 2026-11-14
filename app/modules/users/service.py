@@ -1,8 +1,10 @@
+from decimal import Decimal
+
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import Role, User
+from app.db.models import DoctorProfile, Role, User
 from app.modules.auth.dependencies import ALL_ROLES
 from app.modules.auth.security import hash_password
 from app.modules.users import repository
@@ -116,6 +118,16 @@ def create_staff(db: Session, data: UserCreate) -> UserPublic:
     try:
         db.add(user)
         db.flush()
+
+        if role.name == "Doctor":
+            db.add(
+                DoctorProfile(
+                    user_id=user.id,
+                    consultation_fee=Decimal("0.00"),
+                )
+            )
+            db.flush()
+
         result = _to_public(user, role.name)
         db.commit()
         return result
