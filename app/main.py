@@ -19,6 +19,14 @@ from app.modules.appointments.router import router as appointments_router
 from app.modules.consultations.router import router as consultations_router
 from app.modules.doctors.router import router as doctors_router
 from app.modules.doctor_queue.router import router as doctor_queue_router
+from app.modules.visits.router import router as visits_router
+from app.modules.billing.router import router as billing_router
+from app.modules.pharmacy.medicines.router import router as medicine_router
+from app.modules.pharmacy.stock.router import (
+    router as pharmacy_stock_router,
+    purchase_order_router,
+    stock_batch_router,
+)
 
 from app.db.session import engine
 
@@ -49,6 +57,12 @@ app.include_router(appointments_router, prefix="/api/v1")
 app.include_router(consultations_router, prefix="/api/v1")
 app.include_router(doctors_router, prefix="/api/v1")
 app.include_router(doctor_queue_router, prefix="/api/v1")
+app.include_router(visits_router, prefix="/api/v1")
+app.include_router(billing_router, prefix="/api/v1")
+app.include_router(medicine_router, prefix="/api/v1",)
+app.include_router(pharmacy_stock_router, prefix="/api/v1")
+app.include_router(purchase_order_router,prefix="/api/v1")
+app.include_router(stock_batch_router,prefix="/api/v1")
 
 app.state.limiter = limiter
 app.add_exception_handler(

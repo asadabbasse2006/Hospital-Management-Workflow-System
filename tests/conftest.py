@@ -38,12 +38,30 @@ def test_engine():
     engine = create_engine(database_url, pool_pre_ping=True)
 
     try:
-        # Safe only because the database name was checked above.
-        Base.metadata.drop_all(bind=engine)
-        Base.metadata.create_all(bind=engine)
+        # Alembic manages the schema. Tests must never drop or recreate it.
+        from sqlalchemy import inspect
+
+        inspector = inspect(engine)
+        required_tables = {
+            "users",
+            "patients",
+            "visits",
+            "invoices",
+            "invoice_items",
+            "payments",
+        }
+        existing_tables = set(inspector.get_table_names())
+        missing_tables = required_tables - existing_tables
+
+        if missing_tables:
+            pytest.fail(
+                "Test database schema is incomplete. "
+                f"Missing tables: {sorted(missing_tables)}. "
+                "Run Alembic migrations against the dedicated test database."
+            )
+
         yield engine
     finally:
-        Base.metadata.drop_all(bind=engine)
         engine.dispose()
 
 

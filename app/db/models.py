@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -408,3 +408,686 @@ class VisitStatusHistory(Base):
         server_default=func.now(),
     )
 
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "visit_id",
+            name="uq_invoices_visit_id",
+        ),
+        CheckConstraint(
+            "subtotal >= 0",
+            name="invoice_subtotal_nonnegative",
+        ),
+        CheckConstraint(
+            "discount_amount >= 0",
+            name="invoice_discount_nonnegative",
+        ),
+        CheckConstraint(
+            "total_amount >= 0",
+            name="invoice_total_nonnegative",
+        ),
+        CheckConstraint(
+            "status IN ('Unpaid', 'Partially Paid', 'Paid', 'Cancelled')",
+            name="valid_invoice_status",
+        ),
+        Index(
+            "ix_invoices_patient_created",
+            "patient_id",
+            "created_at",
+        ),
+        Index(
+            "ix_invoices_status_created",
+            "status",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    invoice_number: Mapped[str] = mapped_column(
+        String(30),
+        unique=True,
+        nullable=False,
+    )
+
+    visit_id: Mapped[int] = mapped_column(
+        ForeignKey("visits.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    patient_id: Mapped[int] = mapped_column(
+        ForeignKey("patients.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    created_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    subtotal: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+        server_default=text("0"),
+    )
+
+    total_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        server_default=text("'Unpaid'"),
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class InvoiceItem(Base):
+    __tablename__ = "invoice_items"
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0",
+            name="invoice_item_quantity_positive",
+        ),
+        CheckConstraint(
+            "unit_price >= 0",
+            name="invoice_item_unit_price_nonnegative",
+        ),
+        CheckConstraint(
+            "line_total >= 0",
+            name="invoice_item_line_total_nonnegative",
+        ),
+        Index(
+            "ix_invoice_items_invoice_id",
+            "invoice_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    invoice_id: Mapped[int] = mapped_column(
+        ForeignKey("invoices.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    description: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        nullable=False,
+    )
+
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+
+    line_total: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+
+    __table_args__ = (
+        CheckConstraint(
+            "amount > 0",
+            name="payment_amount_positive",
+        ),
+        CheckConstraint(
+            "payment_method IN ('Cash', 'Card', 'Bank Transfer', 'Online')",
+            name="valid_payment_method",
+        ),
+        Index(
+            "ix_payments_invoice_created",
+            "invoice_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    invoice_id: Mapped[int] = mapped_column(
+        ForeignKey("invoices.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    received_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+
+    payment_method: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+    )
+
+    reference_number: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class MedicineCategory(Base):
+    __tablename__ = "medicine_categories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    name: Mapped[str] = mapped_column(
+        String(100),
+        unique=True,
+        nullable=False,
+    )
+
+    description: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("true"),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class Medicine(Base):
+    __tablename__ = "medicines"
+
+    __table_args__ = (
+        CheckConstraint(
+            "selling_price >= 0",
+            name="medicine_selling_price_nonnegative",
+        ),
+        CheckConstraint(
+            "reorder_level >= 0",
+            name="medicine_reorder_level_nonnegative",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    medicine_code: Mapped[str] = mapped_column(
+        String(50),
+        unique=True,
+        nullable=False,
+    )
+
+    generic_name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    brand_name: Mapped[str | None] = mapped_column(
+        String(200),
+        nullable=True,
+    )
+
+    category_id: Mapped[int] = mapped_column(
+        ForeignKey("medicine_categories.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    strength: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    dosage_form: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    manufacturer: Mapped[str | None] = mapped_column(
+        String(200),
+        nullable=True,
+    )
+
+    unit_of_measure: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
+
+    selling_price: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2),
+        nullable=False,
+        server_default=text("0"),
+    )
+
+    reorder_level: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("0"),
+    )
+
+    requires_prescription: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("true"),
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("true"),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+
+    __table_args__ = (
+        CheckConstraint(
+            "name = trim(name) AND name <> ''",
+            name="supplier_name_not_blank",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    name: Mapped[str] = mapped_column(
+        String(200),
+        unique=True,
+        nullable=False,
+    )
+
+    contact_person: Mapped[str | None] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+
+    phone: Mapped[str | None] = mapped_column(
+        String(30),
+        nullable=True,
+    )
+
+    email: Mapped[str | None] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+
+    address: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("true"),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+class PurchaseOrder(Base):
+    __tablename__ = "purchase_orders"
+
+    __table_args__ = (
+        CheckConstraint(
+            """
+            status IN (
+                'Draft', 'Ordered', 'Partially Received',
+                'Received', 'Cancelled'
+            )
+            """,
+            name="valid_purchase_order_status",
+        ),
+        Index(
+            "ix_purchase_orders_supplier_created",
+            "supplier_id",
+            "created_at",
+        ),
+        Index(
+            "ix_purchase_orders_status_created",
+            "status",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    order_number: Mapped[str] = mapped_column(
+        String(40),
+        unique=True,
+        nullable=False,
+    )
+
+    supplier_id: Mapped[int] = mapped_column(
+        ForeignKey("suppliers.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    created_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        server_default=text("'Draft'"),
+    )
+
+    expected_delivery_date: Mapped[date | None] = mapped_column(
+        Date,
+        nullable=True,
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+class PurchaseOrderItem(Base):
+    __tablename__ = "purchase_order_items"
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity_ordered > 0",
+            name="purchase_order_quantity_positive",
+        ),
+        CheckConstraint(
+            "quantity_received >= 0",
+            name="purchase_order_received_nonnegative",
+        ),
+        UniqueConstraint(
+            "purchase_order_id",
+            "medicine_id",
+            name="uq_purchase_order_items_order_medicine",
+        ),
+        CheckConstraint(
+            "quantity_received <= quantity_ordered",
+            name="purchase_order_received_not_exceed_ordered",
+        ),
+        CheckConstraint(
+            "unit_cost >= 0",
+            name="purchase_order_unit_cost_nonnegative",
+        ),
+        Index(
+            "ix_purchase_order_items_order_id",
+            "purchase_order_id",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    purchase_order_id: Mapped[int] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    medicine_id: Mapped[int] = mapped_column(
+        ForeignKey("medicines.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    quantity_ordered: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
+        nullable=False,
+    )
+
+    quantity_received: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
+        nullable=False,
+        server_default=text("0"),
+    )
+
+    unit_cost: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+
+class StockBatch(Base):
+    __tablename__ = "stock_batches"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "medicine_id",
+            "batch_number",
+            name="uq_stock_batches_medicine_batch",
+        ),
+        CheckConstraint(
+            "received_quantity > 0",
+            name="stock_batch_received_positive",
+        ),
+        CheckConstraint(
+            "available_quantity >= 0",
+            name="stock_batch_available_nonnegative",
+        ),
+        CheckConstraint(
+            "available_quantity <= received_quantity",
+            name="stock_batch_available_not_exceed_received",
+        ),
+        CheckConstraint(
+            "purchase_cost >= 0",
+            name="stock_batch_purchase_cost_nonnegative",
+        ),
+        CheckConstraint(
+            "batch_number = trim(batch_number) AND batch_number <> ''",
+            name="stock_batch_number_not_blank",
+        ),
+        Index(
+            "ix_stock_batches_medicine_expiry",
+            "medicine_id",
+            "expiry_date",
+        ),
+        Index(
+            "ix_stock_batches_expiry",
+            "expiry_date",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    medicine_id: Mapped[int] = mapped_column(
+        ForeignKey("medicines.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    purchase_order_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("purchase_order_items.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    batch_number: Mapped[str] = mapped_column(
+        String(100),
+        nullable=False,
+    )
+
+    expiry_date: Mapped[date] = mapped_column(
+        Date,
+        nullable=False,
+    )
+
+    received_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
+        nullable=False,
+    )
+
+    available_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
+        nullable=False,
+    )
+
+    purchase_cost: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        nullable=False,
+    )
+
+    received_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+
+    __table_args__ = (
+        CheckConstraint(
+            """
+            movement_type IN (
+                'Receipt', 'Dispense', 'Adjustment',
+                'Return', 'Wastage', 'Expired'
+            )
+            """,
+            name="valid_stock_movement_type",
+        ),
+        CheckConstraint(
+            "quantity_change <> 0",
+            name="stock_movement_quantity_nonzero",
+        ),
+        Index(
+            "ix_stock_movements_batch_created",
+            "stock_batch_id",
+            "created_at",
+        ),
+        Index(
+            "ix_stock_movements_created",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    stock_batch_id: Mapped[int] = mapped_column(
+        ForeignKey("stock_batches.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    movement_type: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+    )
+
+    # Positive quantity = stock added.
+    # Negative quantity = stock deducted.
+    quantity_change: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
+        nullable=False,
+    )
+
+    performed_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+
+    reference_number: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    notes: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
