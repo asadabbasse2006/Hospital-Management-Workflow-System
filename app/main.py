@@ -9,7 +9,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
+from app.core.config import settings
+from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.rate_limit import limiter
+from app.core.security_headers import SecurityHeadersMiddleware
+from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.patients.router import router as patients_router
 from app.modules.laboratory.router import router as laboratory_router
@@ -30,24 +34,27 @@ from app.modules.pharmacy.stock.router import (
 
 from app.db.session import engine
 
+configure_logging()
+
 app = FastAPI(
     title="Hospital Management & Laboratory Workflow System",
     version="0.1.0",
+    # Interactive docs are off in production unless ENABLE_API_DOCS=true.
+    docs_url="/docs" if settings.docs_enabled else None,
+    redoc_url="/redoc" if settings.docs_enabled else None,
+    openapi_url="/openapi.json" if settings.docs_enabled else None,
 )
 
-# CORS configuration for frontend
+# CORS: origins come from settings (CORS_ALLOWED_ORIGINS), not source code.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=settings.cors_allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestContextMiddleware)
 
 app.include_router(patients_router, prefix="/api/v1")
 app.include_router(laboratory_router, prefix="/api/v1")
@@ -71,6 +78,7 @@ app.add_exception_handler(
 )
 
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(audit_router, prefix="/api/v1")
 
 
 @app.get("/health/live", tags=["System"])

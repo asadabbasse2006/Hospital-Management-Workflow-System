@@ -1,0 +1,238 @@
+"""Audit trail service.
+
+Call ``record`` from inside the same database transaction as the change it
+describes, *before* the caller commits, so the business change and its audit
+row succeed or fail together. For events that must survive a rolled-back
+request (failed logins, permission denials) call ``record`` and then commit
+explicitly.
+
+Never put secrets or clinical content in ``details``: keys that look sensitive
+are redacted automatically, but the safest rule is to log identifiers, not
+values.
+"""
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.modules.audit.models import AuditLog
+
+# --- Action names (keep stable: they are queried and reported on) -----------
+LOGIN_SUCCESS = "auth.login"
+LOGIN_FAILED = "auth.login_failed"
+LOGIN_LOCKED = "auth.account_locked"
+LOGOUT = "auth.logout"
+SESSION_IDLE_EXPIRED = "auth.session_idle_expired"
+PERMISSION_DENIED = "auth.permission_denied"
+USER_CREATED = "user.created"
+USER_UPDATED = "user.updated"
+USER_STATUS_CHANGED = "user.status_changed"
+USER_UNLOCKED = "user.unlocked"
+
+_CHAIN_LOCK_KEY = 727_001  # arbitrary app-wide advisory lock id
+_REDACTED = "[redacted]"
+_SENSITIVE_FRAGMENTS = (
+    "password",
+    "token",
+    "secret",
+    "csrf",
+    "hash",
+    "cnic",
+    "phone",
+)
+_MAX_STRING = 500
+
+
+def _scrub(value: Any, depth: int = 0) -> Any:
+    if depth > 4:
+        return _REDACTED
+    if isinstance(value, dict):
+        clean = {}
+        for key, item in value.items():
+            key_text = str(key)
+            if any(f in key_text.lower() for f in _SENSITIVE_FRAGMENTS):
+                clean[key_text] = _REDACTED
+            else:
+                clean[key_text] = _scrub(item, depth + 1)
+        return clean
+    if isinstance(value, (list, tuple, set)):
+        return [_scrub(item, depth + 1) for item in value]
+    if isinstance(value, str):
+        return value[:_MAX_STRING]
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    return str(value)[:_MAX_STRING]
+
+
+def _iso(moment: datetime) -> str:
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat()
+
+
+def _canonical(row: dict[str, Any]) -> str:
+    return json.dumps(row, sort_keys=True, separators=(",", ":"), default=str)
+
+
+def _compute_hash(prev_hash: str | None, payload: dict[str, Any]) -> str:
+    material = f"{prev_hash or ''}|{_canonical(payload)}"
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _payload(
+    *,
+    occurred_at: datetime,
+    actor_user_id: int | None,
+    actor_username: str | None,
+    actor_role: str | None,
+    action: str,
+    outcome: str,
+    entity_type: str | None,
+    entity_id: str | None,
+    ip_address: str | None,
+    details: dict | None,
+) -> dict[str, Any]:
+    return {
+        "occurred_at": _iso(occurred_at),
+        "actor_user_id": actor_user_id,
+        "actor_username": actor_username,
+        "actor_role": actor_role,
+        "action": action,
+        "outcome": outcome,
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "ip_address": ip_address,
+        "details": details,
+    }
+
+
+def client_ip(request) -> str | None:
+    """Best-effort client address (correct behind a proxy only if the server
+    is started with trusted proxy headers enabled)."""
+    if request is None or request.client is None:
+        return None
+    return request.client.host[:45]
+
+
+def record(
+    db: Session,
+    *,
+    action: str,
+    outcome: str = "success",
+    actor: Any = None,
+    actor_username: str | None = None,
+    entity_type: str | None = None,
+    entity_id: Any = None,
+    request: Any = None,
+    details: dict | None = None,
+) -> AuditLog:
+    """Append one audit row. Does not commit."""
+
+    if db.get_bind().dialect.name == "postgresql":
+        # Serialise chain writers; released automatically at transaction end.
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": _CHAIN_LOCK_KEY},
+        )
+
+    db.flush()  # make earlier pending audit rows visible to the lookup below
+    prev_hash = db.execute(
+        select(AuditLog.row_hash).order_by(AuditLog.id.desc()).limit(1)
+    ).scalar_one_or_none()
+
+    clean_details = (
+        json.loads(_canonical(_scrub(details))) if details is not None else None
+    )
+    occurred_at = datetime.now(timezone.utc)
+    actor_id = getattr(actor, "id", None)
+    username = getattr(actor, "username", None) or actor_username
+    role = getattr(actor, "role", None)
+    entity = str(entity_id) if entity_id is not None else None
+
+    payload = _payload(
+        occurred_at=occurred_at,
+        actor_user_id=actor_id,
+        actor_username=(username[:100] if username else None),
+        actor_role=role,
+        action=action,
+        outcome=outcome,
+        entity_type=entity_type,
+        entity_id=entity,
+        ip_address=client_ip(request),
+        details=clean_details,
+    )
+
+    entry = AuditLog(
+        occurred_at=occurred_at,
+        actor_user_id=payload["actor_user_id"],
+        actor_username=payload["actor_username"],
+        actor_role=payload["actor_role"],
+        action=action,
+        outcome=outcome,
+        entity_type=entity_type,
+        entity_id=entity,
+        ip_address=payload["ip_address"],
+        details=clean_details,
+        prev_hash=prev_hash,
+        row_hash=_compute_hash(prev_hash, payload),
+    )
+    db.add(entry)
+    db.flush()
+    return entry
+
+
+@dataclass(frozen=True)
+class ChainVerification:
+    ok: bool
+    rows_checked: int
+    first_bad_id: int | None = None
+
+
+def verify_chain(db: Session, *, batch_size: int = 1000) -> ChainVerification:
+    """Recompute the whole hash chain. Detects edited, inserted or deleted
+    rows in the middle of history (not removal of the newest rows)."""
+
+    checked = 0
+    prev_hash: str | None = None
+    last_id = 0
+
+    while True:
+        rows = (
+            db.execute(
+                select(AuditLog)
+                .where(AuditLog.id > last_id)
+                .order_by(AuditLog.id)
+                .limit(batch_size)
+            )
+            .scalars()
+            .all()
+        )
+        if not rows:
+            return ChainVerification(ok=True, rows_checked=checked)
+
+        for row in rows:
+            payload = _payload(
+                occurred_at=row.occurred_at,
+                actor_user_id=row.actor_user_id,
+                actor_username=row.actor_username,
+                actor_role=row.actor_role,
+                action=row.action,
+                outcome=row.outcome,
+                entity_type=row.entity_type,
+                entity_id=row.entity_id,
+                ip_address=row.ip_address,
+                details=row.details,
+            )
+            expected = _compute_hash(prev_hash, payload)
+            if row.prev_hash != prev_hash or row.row_hash != expected:
+                return ChainVerification(
+                    ok=False, rows_checked=checked, first_bad_id=row.id
+                )
+            prev_hash = row.row_hash
+            checked += 1
+            last_id = row.id

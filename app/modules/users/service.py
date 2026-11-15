@@ -5,6 +5,8 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.models import DoctorProfile, Role, User
+from app.modules.audit import service as audit
+from app.modules.auth import service as auth_service
 from app.modules.auth.dependencies import ALL_ROLES
 from app.modules.auth.security import hash_password
 from app.modules.users import repository
@@ -90,7 +92,13 @@ def get_staff(db: Session, user_id: int) -> UserPublic:
     return _to_public(user, role_name)
 
 
-def create_staff(db: Session, data: UserCreate) -> UserPublic:
+def create_staff(
+    db: Session,
+    data: UserCreate,
+    *,
+    actor=None,
+    request=None,
+) -> UserPublic:
     from fastapi import HTTPException
 
     username = data.username
@@ -129,6 +137,15 @@ def create_staff(db: Session, data: UserCreate) -> UserPublic:
             db.flush()
 
         result = _to_public(user, role.name)
+        audit.record(
+            db,
+            action=audit.USER_CREATED,
+            actor=actor,
+            entity_type="user",
+            entity_id=user.id,
+            request=request,
+            details={"role": role.name, "department_id": data.department_id},
+        )
         db.commit()
         return result
     except IntegrityError:
@@ -151,6 +168,8 @@ def update_staff(
     data: UserUpdate,
     *,
     actor_id: int,
+    actor=None,
+    request=None,
 ) -> UserPublic:
     from fastapi import HTTPException
 
@@ -223,6 +242,8 @@ def update_staff(
     if "department_id" in changes:
         _validate_department(db, changes["department_id"])
 
+    previous_role_id = user.role_id
+
     try:
         for field, value in changes.items():
             setattr(user, field, value)
@@ -238,6 +259,19 @@ def update_staff(
 
         updated_user, role_name = row
         result = _to_public(updated_user, role_name)
+        details = {"fields": sorted(changes)}
+        if "role_id" in changes and previous_role_id != user.role_id:
+            details["role_id_from"] = previous_role_id
+            details["role_id_to"] = user.role_id
+        audit.record(
+            db,
+            action=audit.USER_UPDATED,
+            actor=actor,
+            entity_type="user",
+            entity_id=user.id,
+            request=request,
+            details=details,
+        )
         db.commit()
         return result
     except HTTPException:
@@ -295,6 +329,8 @@ def update_staff_status(
     is_active: bool,
     *,
     actor_id: int,
+    actor=None,
+    request=None,
 ) -> UserPublic:
     from fastapi import HTTPException
 
@@ -329,6 +365,15 @@ def update_staff_status(
 
         updated_user, role_name = row
         result = _to_public(updated_user, role_name)
+        audit.record(
+            db,
+            action=audit.USER_STATUS_CHANGED,
+            actor=actor,
+            entity_type="user",
+            entity_id=user.id,
+            request=request,
+            details={"is_active": is_active},
+        )
         db.commit()
         return result
     except HTTPException:
@@ -339,4 +384,34 @@ def update_staff_status(
         raise HTTPException(
             status_code=500,
             detail="Unable to update the user's status.",
+        ) from None
+
+
+def unlock_staff(
+    db: Session,
+    user_id: int,
+    *,
+    actor,
+    request=None,
+) -> UserPublic:
+    """Clear a failed-login lockout (Admin action, audited)."""
+    from fastapi import HTTPException
+
+    user = repository.get_user(db, user_id)
+
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    try:
+        auth_service.unlock_account(db, user=user, admin=actor, request=request)
+        row = repository.get_user_with_role(db, user.id)
+        updated_user, role_name = row
+        result = _to_public(updated_user, role_name)
+        db.commit()
+        return result
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to unlock the user.",
         ) from None

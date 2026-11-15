@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hmac
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request
@@ -8,12 +8,17 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.models import Role, User, UserSession
 from app.db.session import get_db
+from app.modules.audit import service as audit
 from app.modules.auth.schemas import UserPublic
 from app.modules.auth.security import hash_session_token
 
 
-SESSION_TTL_HOURS = 8
+SESSION_TTL_HOURS = settings.session_absolute_ttl_hours
 SESSION_TTL_SECONDS = SESSION_TTL_HOURS * 60 * 60
+SESSION_IDLE_TIMEOUT = timedelta(minutes=settings.session_idle_timeout_minutes)
+
+# last_seen_at is refreshed at most this often, to avoid a write per request.
+LAST_SEEN_REFRESH_INTERVAL = timedelta(seconds=60)
 
 # The __Host- prefix is used only when running behind HTTPS in production.
 SESSION_COOKIE_NAME = (
@@ -76,10 +81,7 @@ def get_current_user(
 
     session_record, user, role_name = row
 
-    # Used by the CSRF and logout dependencies for this request.
-    request.state.auth_session = session_record
-
-    return UserPublic(
+    current_user = UserPublic(
         id=user.id,
         username=user.username,
         full_name=user.full_name,
@@ -87,14 +89,61 @@ def get_current_user(
         department_id=user.department_id,
     )
 
+    last_seen = session_record.last_seen_at
+    if last_seen.tzinfo is None:
+        last_seen = last_seen.replace(tzinfo=timezone.utc)
+
+    # Inactivity timeout (SRS SEC-5): end the session if unused too long.
+    if now - last_seen > SESSION_IDLE_TIMEOUT:
+        session_record.revoked_at = now
+        audit.record(
+            db,
+            action=audit.SESSION_IDLE_EXPIRED,
+            outcome="failure",
+            actor=current_user,
+            request=request,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=401,
+            detail="Session expired due to inactivity.",
+        )
+
+    if now - last_seen > LAST_SEEN_REFRESH_INTERVAL:
+        session_record.last_seen_at = now
+        db.commit()
+        db.refresh(session_record)
+
+    # Used by the CSRF and logout dependencies for this request.
+    request.state.auth_session = session_record
+
+    return current_user
+
 
 def require_roles(*allowed_roles: str):
     """Build a dependency that rejects users without an allowed role."""
 
     def role_checker(
+        request: Request,
         current_user: UserPublic = Depends(get_current_user),
+        db: Session = Depends(get_db),
     ) -> UserPublic:
         if current_user.role not in allowed_roles:
+            # Denied attempts are security-relevant: keep a durable record
+            # even though the request itself is rejected.
+            audit.record(
+                db,
+                action=audit.PERMISSION_DENIED,
+                outcome="denied",
+                actor=current_user,
+                request=request,
+                details={
+                    "method": request.method,
+                    "path": request.url.path,
+                    "required_roles": list(allowed_roles),
+                },
+            )
+            db.commit()
             raise HTTPException(
                 status_code=403,
                 detail="You do not have permission to perform this action.",

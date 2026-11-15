@@ -1,2 +1,55 @@
+# Local development stack:  docker compose up --build
+# Test database only:       docker compose --profile test up -d db_test
 services:
-  
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: hospital
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hospital_dev}
+      POSTGRES_DB: hospital
+    ports:
+      - "5432:5432"
+    volumes:
+      - hospital_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hospital -d hospital"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://hospital:${POSTGRES_PASSWORD:-hospital_dev}@db:5432/hospital
+      APP_ENV: development
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://hospital:${POSTGRES_PASSWORD:-hospital_dev}@db:5432/hospital
+      APP_ENV: development
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Disposable database for the test suite (never reuse a real database).
+  db_test:
+    image: postgres:16-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: hospital
+      POSTGRES_PASSWORD: hospital_test
+      POSTGRES_DB: hospital_test
+    ports:
+      - "5433:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+
+volumes:
+  hospital_pgdata:

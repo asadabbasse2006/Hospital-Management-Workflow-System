@@ -1,7 +1,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -52,11 +52,12 @@ def list_users(
 )
 def create_user(
     data: UserCreate,
+    request: Request,
     _csrf: CSRFProtection,
     admin: AdminUser,
     db: Session = Depends(get_db),
 ):
-    return service.create_staff(db, data)
+    return service.create_staff(db, data, actor=admin, request=request)
 
 
 @router.get("/roles")
@@ -83,6 +84,7 @@ def get_user(
 def update_user(
     user_id: int,
     data: UserUpdate,
+    request: Request,
     _csrf: CSRFProtection,
     admin: AdminUser,
     db: Session = Depends(get_db),
@@ -92,6 +94,8 @@ def update_user(
         user_id,
         data,
         actor_id=admin.id,
+        actor=admin,
+        request=request,
     )
 
 
@@ -99,6 +103,7 @@ def update_user(
 def update_user_status(
     user_id: int,
     data: UserStatusUpdate,
+    request: Request,
     _csrf: CSRFProtection,
     admin: AdminUser,
     db: Session = Depends(get_db),
@@ -108,4 +113,18 @@ def update_user_status(
         user_id,
         data.is_active,
         actor_id=admin.id,
+        actor=admin,
+        request=request,
     )
+
+
+@router.post("/{user_id}/unlock", response_model=UserPublic)
+def unlock_user(
+    user_id: int,
+    request: Request,
+    _csrf: CSRFProtection,
+    admin: AdminUser,
+    db: Session = Depends(get_db),
+):
+    """Clear a failed-login lockout for a staff member."""
+    return service.unlock_staff(db, user_id, actor=admin, request=request)

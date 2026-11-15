@@ -61,6 +61,17 @@ class User(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+    # Login hardening: temporary lockout after repeated failed attempts.
+    failed_login_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
 
 class DoctorProfile(Base):
     __tablename__ = "doctor_profiles"
@@ -379,6 +390,21 @@ class UserSession(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+
+    # Inactivity tracking (idle timeout) and client context for auditing.
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    # "web" (cookie + CSRF) today; "mobile" is reserved for the Android app.
+    client_type: Mapped[str] = mapped_column(
+        String(10),
+        nullable=False,
+        server_default=text("'web'"),
+    )
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class VisitStatusHistory(Base):
