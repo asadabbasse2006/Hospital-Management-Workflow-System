@@ -67,6 +67,31 @@ alembic upgrade head
 pytest
 ```
 
+## Laboratory workflow
+
+An order holds one or more tests; each test is an *item* with its own fee,
+estimated turnaround time and department (copied onto the item when ordered).
+
+```
+Doctor orders ─▶ Lab Assistant collects ONE sample for several tests
+   ─▶ Lab Assistant enters complete results per test
+   ─▶ Pathologist verifies (or sends a test back for re-verification)
+   ─▶ Pathologist finalizes the whole order ─▶ report (RPT-YYYY-NNNNN)
+   ─▶ Doctor reviews, comments, may request a correction
+   ─▶ Pathologist corrects (overwrites) or rejects the request
+```
+
+Rules enforced by the backend: Lab Assistants only see and act on their own
+department; results are visible to the ordering Doctor (after finalization)
+and Pathologists only; a report must be 100% complete before finalization;
+fee changes never alter existing orders.
+
+Set `LAB_RETAIN_CORRECTION_HISTORY=false` for the strict SRS behaviour where a
+corrected value is overwritten without keeping the old one (default: kept,
+visible to Pathologists only, never written to the audit log).
+
+Seed the demo catalog (departments, fees, turnaround times): `python -m app.db.seed_laboratory`
+
 ## Security overview
 
 - Server-side sessions (hashed tokens), HttpOnly cookie, CSRF token on every

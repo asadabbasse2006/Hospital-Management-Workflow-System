@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     # this generous; the per-account lockout is the real brute-force defence.
     login_rate_limit_per_ip: str = "30/minute"
 
+    # --- Laboratory ---------------------------------------------------
+    # Keep the previous value when a Pathologist corrects a finalized result
+    # (medico-legal safety). Set to false for the strict SRS behaviour (BR-8:
+    # the old clinical value is overwritten and not retained).
+    lab_retain_correction_history: bool = True
+
     # --- HTTP surface -------------------------------------------------
     cors_allowed_origins: list[str] = [
         "http://localhost:5173",

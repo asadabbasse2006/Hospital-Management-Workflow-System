@@ -1,29 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError
+"""Laboratory HTTP API. Business rules live in the service modules."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.orm import Session
-
-
-from app.modules.laboratory.schemas import ReleasedLabOrderRead
-from app.modules.laboratory.service import get_released_results_for_doctor
-from app.modules.laboratory.schemas import LabOrderActionResponse
-from app.modules.laboratory.service import (
-    verify_lab_results,
-    release_lab_results,
-)
-
-from app.modules.laboratory.schemas import (
-    LabResultsSubmit,
-    LabResultsSubmitResponse,
-    LabOrderQueueItem,
-)
-
-from app.modules.laboratory.service import (
-    QUEUE_STATUSES,
-    list_lab_orders,
-    collect_specimen,
-    start_lab_processing,
-    submit_lab_results
-)
 
 from app.db.session import get_db
 from app.modules.auth.dependencies import (
@@ -31,16 +11,31 @@ from app.modules.auth.dependencies import (
     require_csrf,
     require_roles,
 )
+from app.modules.auth.schemas import UserPublic
+from app.modules.laboratory import catalog, reports, workflow
 from app.modules.laboratory.schemas import (
+    CorrectionComplete,
+    CorrectionRead,
+    CorrectionReject,
+    CorrectionRequestCreate,
+    LabItemCancel,
+    LabItemsAdd,
     LabOrderCreate,
     LabOrderRead,
+    LabQueueItem,
+    LabResultsSubmit,
+    LabReverificationRequest,
+    LabTestCreate,
     LabTestRead,
+    LabTestUpdate,
+    ReportCommentCreate,
+    ReportRead,
+    ReportSummary,
+    ResultRevisionRead,
+    SampleCreate,
+    SampleRead,
+    VerificationQueueOrder,
 )
-from app.modules.laboratory.service import (
-    create_lab_order,
-    list_active_tests,
-)
-
 
 router = APIRouter(
     prefix="/laboratory",
@@ -48,292 +43,299 @@ router = APIRouter(
     dependencies=[Depends(get_current_user)],
 )
 
+CSRF = Annotated[None, Depends(require_csrf)]
+DB = Annotated[Session, Depends(get_db)]
 
-@router.get(
-    "/tests",
-    response_model=list[LabTestRead],
-    dependencies=[
-        Depends(
-            require_roles(
-                "Admin",
-                "Doctor",
-                "Lab Assistant",
-                "Pathologist",
-            )
-        ),
-    ],
-)
-def get_laboratory_tests(
-    db: Session = Depends(get_db),
+Doctor = Annotated[UserPublic, Depends(require_roles("Doctor"))]
+LabAssistant = Annotated[UserPublic, Depends(require_roles("Lab Assistant"))]
+Pathologist = Annotated[UserPublic, Depends(require_roles("Pathologist"))]
+CatalogManager = Annotated[
+    UserPublic, Depends(require_roles("Admin", "Lab Assistant"))
+]
+CatalogReader = Annotated[
+    UserPublic,
+    Depends(require_roles("Admin", "Doctor", "Lab Assistant", "Pathologist")),
+]
+QueueReader = Annotated[
+    UserPublic, Depends(require_roles("Lab Assistant", "Pathologist"))
+]
+OrderReader = Annotated[
+    UserPublic,
+    Depends(require_roles("Doctor", "Lab Assistant", "Pathologist")),
+]
+ReportReader = Annotated[
+    UserPublic, Depends(require_roles("Doctor", "Pathologist"))
+]
+
+
+# ------------------------------------------------------------------ catalog
+
+
+@router.get("/tests", response_model=list[LabTestRead])
+def list_tests(
+    user: CatalogReader, db: DB, include_inactive: bool = False
 ):
-    return list_active_tests(db)
+    return catalog.list_tests(db, user, include_inactive=include_inactive)
 
 
 @router.post(
-    "/orders",
-    response_model=LabOrderRead,
-    status_code=status.HTTP_201_CREATED,
-    dependencies=[
-        Depends(require_csrf),
-        Depends(require_roles("Doctor")),
-    ],
+    "/tests", response_model=LabTestRead, status_code=status.HTTP_201_CREATED
 )
-def order_laboratory_test(
+def create_test(
+    data: LabTestCreate,
+    request: Request,
+    _csrf: CSRF,
+    user: CatalogManager,
+    db: DB,
+):
+    return catalog.create_test(db, user, data, request=request)
+
+
+@router.patch("/tests/{test_id}", response_model=LabTestRead)
+def update_test(
+    test_id: int,
+    data: LabTestUpdate,
+    request: Request,
+    _csrf: CSRF,
+    user: CatalogManager,
+    db: DB,
+):
+    return catalog.update_test(db, user, test_id, data, request=request)
+
+
+# ------------------------------------------------------------------- orders
+
+
+@router.post(
+    "/orders", response_model=LabOrderRead, status_code=status.HTTP_201_CREATED
+)
+def create_order(
     data: LabOrderCreate,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    request: Request,
+    _csrf: CSRF,
+    user: Doctor,
+    db: DB,
 ):
-    try:
-        result = create_lab_order(
-            db,
-            visit_id=data.visit_id.strip(),
-            test_id=data.test_id,
-            actor_user_id=current_user.id,
-            clinical_notes=data.clinical_notes,
-        )
-        db.commit()
-        return result
+    return workflow.create_order(db, user, data, request=request)
 
-    except ValueError as exc:
-        db.rollback()
 
-        message = str(exc)
-        if message == "Visit not found.":
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=message,
-            ) from exc
+@router.get("/orders", response_model=list[LabQueueItem])
+def work_queue(
+    user: QueueReader,
+    db: DB,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    """Tests waiting for the caller: department-scoped for Lab Assistants,
+    verification work for Pathologists."""
+    return workflow.work_queue(
+        db, user, status_filter=status_filter, limit=limit, offset=offset
+    )
 
-        if message == "Active laboratory test not found.":
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=message,
-            ) from exc
 
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=message,
-        ) from exc
+@router.get("/orders/{order_id}", response_model=LabOrderRead)
+def get_order(order_id: int, user: OrderReader, db: DB):
+    return workflow.get_order(db, user, order_id)
 
-    except SQLAlchemyError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The laboratory order could not be saved.",
-        ) from exc
 
+@router.post("/orders/{order_id}/items", response_model=LabOrderRead)
+def add_items(
+    order_id: int,
+    data: LabItemsAdd,
+    request: Request,
+    _csrf: CSRF,
+    user: Doctor,
+    db: DB,
+):
+    return workflow.add_items(db, user, order_id, data, request=request)
+
+
+@router.post("/items/{item_id}/cancel", response_model=LabOrderRead)
+def cancel_item(
+    item_id: int,
+    data: LabItemCancel,
+    request: Request,
+    _csrf: CSRF,
+    user: Doctor,
+    db: DB,
+):
+    return workflow.cancel_item(db, user, item_id, data, request=request)
+
+
+@router.get("/visits/{visit_id}/orders", response_model=list[LabOrderRead])
+def list_visit_orders(visit_id: str, user: Doctor, db: DB):
+    return workflow.list_orders_for_visit(db, user, visit_id)
+
+
+@router.get("/visits/{visit_id}/reports", response_model=list[ReportSummary])
+def list_visit_reports(visit_id: str, user: Doctor, db: DB):
+    return reports.list_reports_for_visit(db, user, visit_id)
+
+
+# ------------------------------------------------------- samples and results
+
+
+@router.post(
+    "/samples", response_model=SampleRead, status_code=status.HTTP_201_CREATED
+)
+def collect_sample(
+    data: SampleCreate,
+    request: Request,
+    _csrf: CSRF,
+    user: LabAssistant,
+    db: DB,
+):
+    return workflow.collect_sample(db, user, data, request=request)
+
+
+@router.put("/items/{item_id}/results", response_model=LabOrderRead)
+def submit_results(
+    item_id: int,
+    data: LabResultsSubmit,
+    request: Request,
+    _csrf: CSRF,
+    user: LabAssistant,
+    db: DB,
+):
+    return workflow.submit_results(db, user, item_id, data, request=request)
+
+
+# ---------------------------------------------------------- pathologist work
 
 
 @router.get(
-    "/orders",
-    response_model=list[LabOrderQueueItem],
-    dependencies=[
-        Depends(require_roles("Lab Assistant", "Pathologist"))
-    ],
+    "/verification-queue", response_model=list[VerificationQueueOrder]
 )
-def get_lab_order_queue(
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+def verification_queue(
+    _user: Pathologist,
+    db: DB,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    if current_user.role == "Lab Assistant":
-        statuses = (
-            "Ordered",
-            "Specimen Collected",
-            "In Progress",
-        )
-    elif current_user.role == "Pathologist":
-        statuses = QUEUE_STATUSES
-    else:
-        # Defense in depth; require_roles should already reject this.
-        raise HTTPException(
-            status_code=403,
-            detail="You are not authorized to access the laboratory queue.",
-        )
+    return workflow.verification_queue(db, limit=limit, offset=offset)
 
-    return list_lab_orders(db, statuses=statuses)
 
+@router.post("/items/{item_id}/reverify", response_model=LabOrderRead)
+def request_reverification(
+    item_id: int,
+    data: LabReverificationRequest,
+    request: Request,
+    _csrf: CSRF,
+    user: Pathologist,
+    db: DB,
+):
+    return workflow.request_reverification(
+        db, user, item_id, data.reason, request=request
+    )
 
 
 @router.post(
-    "/orders/{order_id}/collect",
-    dependencies=[
-        Depends(require_csrf),
-        Depends(require_roles("Lab Assistant")),
-    ],
+    "/orders/{order_id}/finalize",
+    response_model=ReportRead,
+    status_code=status.HTTP_201_CREATED,
 )
-def collect_lab_specimen(
+def finalize_order(
     order_id: int,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    request: Request,
+    _csrf: CSRF,
+    user: Pathologist,
+    db: DB,
 ):
-    try:
-        result = collect_specimen(
-            db,
-            order_id=order_id,
-            actor_user_id=current_user.id,
-        )
-        db.commit()
-        return result
+    report_id = workflow.finalize_order(db, user, order_id, request=request)
+    return reports.load_report_view(db, user, report_id)
 
-    except ValueError as exc:
-        db.rollback()
-        message = str(exc)
 
-        if message == "Laboratory order not found.":
-            raise HTTPException(
-                status_code=404,
-                detail=message,
-            ) from exc
+# ------------------------------------------------------------------ reports
 
-        raise HTTPException(
-            status_code=409,
-            detail=message,
-        ) from exc
 
-    except SQLAlchemyError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Specimen collection could not be saved.",
-        ) from exc
+@router.get("/reports/{report_id}", response_model=ReportRead)
+def get_report(report_id: int, request: Request, user: ReportReader, db: DB):
+    return reports.get_report(db, user, report_id, request=request)
 
 
 @router.post(
-    "/orders/{order_id}/start",
-    dependencies=[
-        Depends(require_csrf),
-        Depends(require_roles("Lab Assistant")),
-    ],
+    "/reports/{report_id}/comments",
+    response_model=ReportRead,
+    status_code=status.HTTP_201_CREATED,
 )
-def start_lab_order_processing(
-    order_id: int,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+def add_comment(
+    report_id: int,
+    data: ReportCommentCreate,
+    _csrf: CSRF,
+    user: ReportReader,
+    db: DB,
 ):
-    try:
-        result = start_lab_processing(
-            db,
-            order_id=order_id,
-            actor_user_id=current_user.id,
-        )
-        db.commit()
-        return result
+    return reports.add_comment(db, user, report_id, data.comment)
 
-    except ValueError as exc:
-        db.rollback()
-        message = str(exc)
-
-        if message == "Laboratory order not found.":
-            raise HTTPException(
-                status_code=404,
-                detail=message,
-            ) from exc
-
-        raise HTTPException(
-            status_code=409,
-            detail=message,
-        ) from exc
-
-    except SQLAlchemyError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Laboratory processing could not be started.",
-        ) from exc
-
-
-@router.post(
-    "/orders/{order_id}/results",
-    response_model=LabResultsSubmitResponse,
-    status_code=201,
-    dependencies=[
-        Depends(require_roles("Lab Assistant")),
-        Depends(require_csrf),
-    ],
-)
-def enter_lab_results(
-    order_id: int,
-    payload: LabResultsSubmit,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    try:
-        result = submit_lab_results(
-            db=db,
-            order_id=order_id,
-            actor_user_id=current_user.id,
-            payload=payload,
-        )
-        db.commit()
-        return result
-
-    except Exception:
-        db.rollback()
-        raise
-
-@router.post(
-    "/orders/{order_id}/verify",
-    response_model=LabOrderActionResponse,
-    dependencies=[
-        Depends(require_roles("Pathologist")),
-        Depends(require_csrf),
-    ],
-)
-def verify_results(
-    order_id: int,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    try:
-        result = verify_lab_results(
-            db=db,
-            order_id=order_id,
-            actor_user_id=current_user.id,
-        )
-        db.commit()
-        return result
-    except Exception:
-        db.rollback()
-        raise
-
-
-@router.post(
-    "/orders/{order_id}/release",
-    response_model=LabOrderActionResponse,
-    dependencies=[
-        Depends(require_roles("Pathologist")),
-        Depends(require_csrf),
-    ],
-)
-def release_results(
-    order_id: int,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
-):
-    try:
-        result = release_lab_results(
-            db=db,
-            order_id=order_id,
-            actor_user_id=current_user.id,
-        )
-        db.commit()
-        return result
-    except Exception:
-        db.rollback()
-        raise
 
 @router.get(
-    "/visits/{visit_business_id}/released-results",
-    response_model=list[ReleasedLabOrderRead],
-    dependencies=[Depends(require_roles("Doctor"))],
+    "/reports/{report_id}/revisions", response_model=list[ResultRevisionRead]
 )
-def get_doctor_released_lab_results(
-    visit_business_id: str,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+def list_revisions(report_id: int, _user: Pathologist, db: DB):
+    return reports.list_revisions(db, report_id)
+
+
+# -------------------------------------------------------------- corrections
+
+
+@router.post(
+    "/reports/{report_id}/corrections",
+    response_model=CorrectionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def request_correction(
+    report_id: int,
+    data: CorrectionRequestCreate,
+    request: Request,
+    _csrf: CSRF,
+    user: Doctor,
+    db: DB,
 ):
-    return get_released_results_for_doctor(
-        db=db,
-        visit_business_id=visit_business_id,
-        doctor_user_id=current_user.id,
+    return reports.request_correction(
+        db, user, report_id, data, request=request
+    )
+
+
+@router.get("/corrections", response_model=list[CorrectionRead])
+def list_corrections(
+    user: ReportReader,
+    db: DB,
+    status_filter: Annotated[
+        str | None,
+        Query(alias="status", pattern="^(Requested|Completed|Rejected)$"),
+    ] = None,
+):
+    return reports.list_corrections(db, user, status_filter=status_filter)
+
+
+@router.post(
+    "/corrections/{correction_id}/complete", response_model=CorrectionRead
+)
+def complete_correction(
+    correction_id: int,
+    data: CorrectionComplete,
+    request: Request,
+    _csrf: CSRF,
+    user: Pathologist,
+    db: DB,
+):
+    return reports.complete_correction(
+        db, user, correction_id, data, request=request
+    )
+
+
+@router.post(
+    "/corrections/{correction_id}/reject", response_model=CorrectionRead
+)
+def reject_correction(
+    correction_id: int,
+    data: CorrectionReject,
+    request: Request,
+    _csrf: CSRF,
+    user: Pathologist,
+    db: DB,
+):
+    return reports.reject_correction(
+        db, user, correction_id, data, request=request
     )

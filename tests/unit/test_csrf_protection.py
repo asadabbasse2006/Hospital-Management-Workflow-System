@@ -1,7 +1,7 @@
 import pytest
 
 from app.db.models import Department, DoctorProfile, Patient, Role, User, Visit
-from app.db.laboratory_models import LabOrder, LabTest
+from app.db.laboratory_models import LabOrder, LabOrderItem, LabTest
 from app.modules.auth.security import hash_password
 from app.core.rate_limit import limiter
 
@@ -84,12 +84,19 @@ def auth_setup(db):
     db.flush()
 
     order = LabOrder(
+        order_code="LO-CSRF-001",
         visit_pk=visit.id,
-        test_id=lab_test.id,
         ordered_by_user_id=doctor.id,
-        status="In Progress",
     )
     db.add(order)
+    db.flush()
+
+    item = LabOrderItem(
+        order_id=order.id,
+        test_id=lab_test.id,
+        status="Specimen Collected",
+    )
+    db.add(item)
     db.flush()
 
     return {
@@ -101,6 +108,7 @@ def auth_setup(db):
         "visit": visit,
         "lab_test": lab_test,
         "order": order,
+        "item": item,
     }
 
 
@@ -176,36 +184,41 @@ def test_csrf_token_required_on_laboratory_state_changing_endpoints(client, auth
         "/api/v1/laboratory/orders",
         json={
             "visit_id": auth_setup["visit"].visit_id,
-            "test_id": auth_setup["lab_test"].id,
+            "test_ids": [auth_setup["lab_test"].id],
         },
     )
     assert order_no_csrf.status_code == 403
     assert order_no_csrf.json()["detail"] == "Missing or invalid CSRF token."
 
-    # Lab assistant specimen collect / start / submit results
+    # Lab assistant sample collection / result entry
     login_user(client, auth_setup["assistant"].username)
     order_id = auth_setup["order"].id
+    item_id = auth_setup["item"].id
 
-    collect_no_csrf = client.post(f"/api/v1/laboratory/orders/{order_id}/collect")
-    assert collect_no_csrf.status_code == 403
+    sample_no_csrf = client.post(
+        "/api/v1/laboratory/samples", json={"item_ids": [item_id]}
+    )
+    assert sample_no_csrf.status_code == 403
 
-    start_no_csrf = client.post(f"/api/v1/laboratory/orders/{order_id}/start")
-    assert start_no_csrf.status_code == 403
-
-    results_no_csrf = client.post(
-        f"/api/v1/laboratory/orders/{order_id}/results",
+    results_no_csrf = client.put(
+        f"/api/v1/laboratory/items/{item_id}/results",
         json={"results": [{"analyte_code": "GLU", "analyte_name": "Glucose", "result_value": "95"}]},
     )
     assert results_no_csrf.status_code == 403
 
-    # Pathologist verify and release
+    # Pathologist re-verification and finalization
     login_user(client, auth_setup["pathologist"].username)
 
-    verify_no_csrf = client.post(f"/api/v1/laboratory/orders/{order_id}/verify")
-    assert verify_no_csrf.status_code == 403
+    reverify_no_csrf = client.post(
+        f"/api/v1/laboratory/items/{item_id}/reverify",
+        json={"reason": "Please re-check"},
+    )
+    assert reverify_no_csrf.status_code == 403
 
-    release_no_csrf = client.post(f"/api/v1/laboratory/orders/{order_id}/release")
-    assert release_no_csrf.status_code == 403
+    finalize_no_csrf = client.post(
+        f"/api/v1/laboratory/orders/{order_id}/finalize"
+    )
+    assert finalize_no_csrf.status_code == 403
 
 
 def test_read_only_endpoints_do_not_require_csrf_token(client, auth_setup):

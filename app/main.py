@@ -31,6 +31,8 @@ from app.modules.pharmacy.stock.router import (
     purchase_order_router,
     stock_batch_router,
 )
+from app.modules.pharmacy.prescriptions.router import router as prescription_router
+from app.modules.pharmacy.dispensing.router import router as dispensing_router
 
 from app.db.session import engine
 
@@ -70,6 +72,8 @@ app.include_router(medicine_router, prefix="/api/v1",)
 app.include_router(pharmacy_stock_router, prefix="/api/v1")
 app.include_router(purchase_order_router,prefix="/api/v1")
 app.include_router(stock_batch_router,prefix="/api/v1")
+app.include_router(prescription_router, prefix="/api/v1")
+app.include_router(dispensing_router,prefix="/api/v1")
 
 app.state.limiter = limiter
 app.add_exception_handler(

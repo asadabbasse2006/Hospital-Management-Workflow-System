@@ -1,6 +1,6 @@
-from sqlalchemy import select
+from sqlalchemy import select, func, case, and_
 from sqlalchemy.orm import Session
-from datetime import date
+from datetime import date, timedelta
 from app.db.models import (
     Medicine,
     PurchaseOrder,
@@ -241,3 +241,101 @@ def list_stock_batches(
     )
 
     return list(db.scalars(statement).all())
+
+def get_stock_balance_rows(
+    db: Session,
+    near_expiry_days: int = 30,
+):
+    today = date.today()
+    near_expiry_limit = today + timedelta(days=near_expiry_days)
+
+    usable_stock = func.coalesce(
+        func.sum(
+            case(
+                (
+                    StockBatch.expiry_date > today,
+                    StockBatch.available_quantity,
+                ),
+                else_=0,
+            )
+        ),
+        0,
+    ).label("usable_stock")
+
+    expired_stock = func.coalesce(
+        func.sum(
+            case(
+                (
+                    StockBatch.expiry_date <= today,
+                    StockBatch.available_quantity,
+                ),
+                else_=0,
+            )
+        ),
+        0,
+    ).label("expired_stock")
+
+    near_expiry_stock = func.coalesce(
+        func.sum(
+            case(
+                (
+                    and_(
+                        StockBatch.expiry_date > today,
+                        StockBatch.expiry_date <= near_expiry_limit,
+                    ),
+                    StockBatch.available_quantity,
+                ),
+                else_=0,
+            )
+        ),
+        0,
+    ).label("near_expiry_stock")
+
+    available_batch_count = func.count(
+        case(
+            (
+                and_(
+                    StockBatch.expiry_date > today,
+                    StockBatch.available_quantity > 0,
+                ),
+                StockBatch.id,
+            ),
+            else_=None,
+        )
+    ).label("available_batch_count")
+
+    statement = (
+        select(
+            Medicine.id.label("medicine_id"),
+            Medicine.medicine_code,
+            Medicine.generic_name,
+            Medicine.brand_name,
+            Medicine.strength,
+            Medicine.unit_of_measure,
+            Medicine.reorder_level,
+            usable_stock,
+            expired_stock,
+            near_expiry_stock,
+            available_batch_count,
+        )
+        .outerjoin(
+            StockBatch,
+            StockBatch.medicine_id == Medicine.id,
+        )
+        .where(Medicine.is_active.is_(True))
+        .group_by(
+            Medicine.id,
+            Medicine.medicine_code,
+            Medicine.generic_name,
+            Medicine.brand_name,
+            Medicine.strength,
+            Medicine.unit_of_measure,
+            Medicine.reorder_level,
+        )
+        .order_by(
+            Medicine.generic_name.asc(),
+            Medicine.id.asc(),
+        )
+    )
+
+    return db.execute(statement).mappings().all()

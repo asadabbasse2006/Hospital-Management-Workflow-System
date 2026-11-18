@@ -34,6 +34,22 @@ USER_UPDATED = "user.updated"
 USER_STATUS_CHANGED = "user.status_changed"
 USER_UNLOCKED = "user.unlocked"
 
+# Laboratory. Details hold identifiers and statuses only, never clinical values:
+# the audit log is readable by Admins, who must not see lab results (BR-9).
+LAB_TEST_CREATED = "lab.test_created"
+LAB_TEST_UPDATED = "lab.test_updated"
+LAB_ORDER_CREATED = "lab.order_created"
+LAB_ITEMS_ADDED = "lab.items_added"
+LAB_ITEM_CANCELLED = "lab.item_cancelled"
+LAB_SAMPLE_COLLECTED = "lab.sample_collected"
+LAB_RESULT_SUBMITTED = "lab.result_submitted"
+LAB_REVERIFICATION_REQUESTED = "lab.reverification_requested"
+LAB_REPORT_FINALIZED = "lab.report_finalized"
+LAB_REPORT_VIEWED = "lab.report_viewed"
+LAB_CORRECTION_REQUESTED = "lab.correction_requested"
+LAB_CORRECTION_COMPLETED = "lab.correction_completed"
+LAB_CORRECTION_REJECTED = "lab.correction_rejected"
+
 _CHAIN_LOCK_KEY = 727_001  # arbitrary app-wide advisory lock id
 _REDACTED = "[redacted]"
 _SENSITIVE_FRAGMENTS = (

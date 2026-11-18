@@ -17,7 +17,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
@@ -1117,3 +1117,258 @@ class StockMovement(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+
+class Prescription(Base):
+    __tablename__ = "prescriptions"
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('Draft', 'Issued', 'Partially Dispensed', "
+            "'Completed', 'Cancelled')",
+            name="valid_prescription_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    prescription_number: Mapped[str] = mapped_column(
+        String(30), nullable=False, unique=True, index=True
+    )
+
+    # One prescription per consultation.
+    consultation_id: Mapped[int] = mapped_column(
+        ForeignKey("consultations.id", ondelete="RESTRICT"),
+        nullable=False,
+        unique=True,
+    )
+
+    issued_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+        server_default=text("'Draft'"),
+    )
+
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    issued_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    items: Mapped[list["PrescriptionItem"]] = relationship(
+        back_populates="prescription",
+        lazy="selectin",
+    )
+
+
+class PrescriptionItem(Base):
+    __tablename__ = "prescription_items"
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0",
+            name="positive_prescription_quantity",
+        ),
+        CheckConstraint(
+            "dispensed_quantity >= 0",
+            name="nonnegative_dispensed_quantity",
+        ),
+        CheckConstraint(
+            "dispensed_quantity <= quantity",
+            name="dispensed_not_exceed_prescribed",
+        ),
+        CheckConstraint(
+            "duration_days IS NULL OR duration_days > 0",
+            name="positive_prescription_duration",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    prescription_id: Mapped[int] = mapped_column(
+        ForeignKey("prescriptions.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    medicine_id: Mapped[int] = mapped_column(
+        ForeignKey("medicines.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    # Snapshot of the medicine's unit at prescription time.
+    unit_of_measure: Mapped[str] = mapped_column(
+        String(30), nullable=False
+    )
+
+    dosage: Mapped[str] = mapped_column(
+        String(100), nullable=False
+    )
+
+    route: Mapped[str | None] = mapped_column(
+        String(50), nullable=True
+    )
+
+    frequency: Mapped[str] = mapped_column(
+        String(100), nullable=False
+    )
+
+    duration_days: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
+
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3), nullable=False
+    )
+
+    dispensed_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
+        nullable=False,
+        server_default=text("0"),
+    )
+
+    instructions: Mapped[str | None] = mapped_column(
+        Text, nullable=True
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    prescription: Mapped["Prescription"] = relationship(
+        back_populates="items",
+    )
+
+
+class Dispensing(Base):
+    """A pharmacy dispensing transaction for an issued prescription."""
+
+    __tablename__ = "dispensings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    dispensing_number: Mapped[str] = mapped_column(
+        String(30),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+
+    prescription_id: Mapped[int] = mapped_column(
+        ForeignKey("prescriptions.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    dispensed_by_user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    dispensed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=func.now(),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    items: Mapped[list["DispensingItem"]] = relationship(
+        back_populates="dispensing",
+        lazy="selectin",
+    )
+
+
+class DispensingItem(Base):
+    """Records the quantity taken from a specific stock batch."""
+
+    __tablename__ = "dispensing_items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    dispensing_id: Mapped[int] = mapped_column(
+        ForeignKey("dispensings.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    prescription_item_id: Mapped[int] = mapped_column(
+        ForeignKey("prescription_items.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    stock_batch_id: Mapped[int] = mapped_column(
+        ForeignKey("stock_batches.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3),
+        nullable=False,
+    )
+
+    unit_of_measure: Mapped[str] = mapped_column(
+        String(30),
+        nullable=False,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    dispensing: Mapped["Dispensing"] = relationship(
+        back_populates="items",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0",
+            name="dispensing_item_quantity_positive",
+        ),
+        UniqueConstraint(
+            "dispensing_id",
+            "prescription_item_id",
+            "stock_batch_id",
+            name="uq_dispensing_item_batch",
+        ),
+    )
+

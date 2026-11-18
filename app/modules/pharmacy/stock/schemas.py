@@ -155,3 +155,17 @@ class StockBatchRead(BaseModel):
     received_by_user_id: int
     received_at: datetime
     created_at: datetime
+
+class StockBalanceRead(BaseModel):
+    medicine_id: int
+    medicine_code: str
+    generic_name: str
+    brand_name: str | None
+    strength: str | None
+    unit_of_measure: str
+    reorder_level: int
+    usable_stock: Decimal
+    expired_stock: Decimal
+    near_expiry_stock: Decimal
+    available_batch_count: int
+    is_low_stock: bool

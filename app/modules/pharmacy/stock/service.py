@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
+from decimal import Decimal
 from app.db.models import (
     Medicine,
     PurchaseOrder,
@@ -12,6 +12,8 @@ from app.db.models import (
     StockBatch,
     StockMovement,
 )
+
+from app.modules.pharmacy.stock import repository
 from app.modules.pharmacy.stock.repository import (
     get_stock_batch_by_medicine_batch,
     create_stock_batch,
@@ -20,6 +22,7 @@ from app.modules.pharmacy.stock.repository import (
     get_purchase_order_item_by_id,
     list_purchase_order_items,
     list_stock_batches,
+    get_stock_balance_rows,
 )
 
 from app.modules.pharmacy.stock.schemas import (
@@ -29,6 +32,7 @@ from app.modules.pharmacy.stock.schemas import (
     SupplierUpdate,
     StockReceiptCreate,
     StockBatchRead,
+    StockBalanceRead
 )
 
 
@@ -501,3 +505,42 @@ def get_stock_batches(
         StockBatchRead.model_validate(batch)
         for batch in batches
     ]
+
+
+def get_stock_balances(
+    db: Session,
+    near_expiry_days: int = 30,
+) -> list[StockBalanceRead]:
+    rows = get_stock_balance_rows(
+        db=db,
+        near_expiry_days=near_expiry_days,
+    )
+
+    balances = []
+
+    for row in rows:
+        usable_stock = row["usable_stock"] or Decimal("0")
+        expired_stock = row["expired_stock"] or Decimal("0")
+
+        balances.append(
+            StockBalanceRead(
+                medicine_id=row["medicine_id"],
+                medicine_code=row["medicine_code"],
+                generic_name=row["generic_name"],
+                brand_name=row["brand_name"],
+                strength=row["strength"],
+                unit_of_measure=row["unit_of_measure"],
+                reorder_level=row["reorder_level"],
+                usable_stock=usable_stock,
+                expired_stock=expired_stock,
+                near_expiry_stock=(
+                    row["near_expiry_stock"] or Decimal("0")
+                ),
+                available_batch_count=row["available_batch_count"],
+                is_low_stock=(
+                    usable_stock <= Decimal(row["reorder_level"])
+                ),
+            )
+        )
+
+    return balances

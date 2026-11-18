@@ -19,6 +19,7 @@ from app.modules.pharmacy.stock.schemas import (
     PurchaseOrderRead,
     StockReceiptCreate,
     StockBatchRead,
+    StockBalanceRead,
 )
 from app.modules.pharmacy.stock.service import (
     create_supplier,
@@ -30,8 +31,9 @@ from app.modules.pharmacy.stock.service import (
     list_purchase_orders,
     mark_purchase_order_ordered,
     receive_purchase_order_item,
+    get_stock_batches,
+    get_stock_balances,
 )
-
 
 router = APIRouter(
     prefix="/pharmacy/stock/suppliers",
@@ -230,4 +232,22 @@ def read_stock_batches(
         medicine_id=medicine_id,
         include_expired=include_expired,
         include_depleted=include_depleted,
+    )
+
+@stock_batch_router.get(
+    "/balances",
+    response_model=list[StockBalanceRead],
+)
+def read_stock_balances(
+    current_user: PharmacyStaff,
+    near_expiry_days: int = Query(
+        default=30,
+        ge=1,
+        le=365,
+    ),
+    db: Session = Depends(get_db),
+):
+    return get_stock_balances(
+        db=db,
+        near_expiry_days=near_expiry_days,
     )
