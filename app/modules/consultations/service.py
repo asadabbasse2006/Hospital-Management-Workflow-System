@@ -6,7 +6,14 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import Consultation, Visit, VisitStatusHistory
+from app.db.models import (
+    Consultation,
+    Visit,
+    VisitStatusHistory,
+    User,
+)
+
+from app.modules.audit import service as audit
 
 from app.modules.consultations.repository import (
     create_consultation,
@@ -83,6 +90,20 @@ def create_consultation_draft(
         )
 
         result = ConsultationRead.model_validate(consultation)
+        actor = db.get(User, doctor_user_id)
+
+        audit.record(
+            db,
+            action=audit.CONSULTATION_CREATED,
+            actor=actor,
+            entity_type="consultation",
+            entity_id=str(consultation.id),
+            details={
+                "visit_id": visit.visit_id,
+                "status": consultation.status,
+            },
+        )
+
         db.commit()
         return result
 
@@ -183,8 +204,23 @@ def update_consultation_draft(
             setattr(consultation, field, value)
 
         consultation.updated_at = datetime.now(KARACHI_TIMEZONE)
-
+        
         db.flush()
+
+        actor = db.get(User, doctor_user_id)
+
+        audit.record(
+            db,
+            action=audit.CONSULTATION_UPDATED,
+            actor=actor,
+            entity_type="consultation",
+            entity_id=str(consultation.id),
+            details={
+                "visit_id": visit.visit_id,
+                "updated_fields": sorted(changes.keys()),
+            },
+        )
+
         result = ConsultationRead.model_validate(consultation)
         db.commit()
         return result
@@ -255,6 +291,32 @@ def complete_consultation(
         )
 
         db.flush()
+
+        actor = db.get(User, doctor_user_id)
+
+        audit.record(
+            db,
+            action=audit.CONSULTATION_COMPLETED,
+            actor=actor,
+            entity_type="consultation",
+            entity_id=str(consultation.id),
+            details={
+                "visit_id": visit.visit_id,
+                "status": "Completed",
+            },
+        )
+
+        audit.record(
+            db,
+            action=audit.VISIT_STATUS_CHANGED,
+            actor=actor,
+            entity_type="visit",
+            entity_id=visit.visit_id,
+            details={
+                "from_status": old_visit_status,
+                "to_status": "Completed",
+            },
+        )
 
         result = ConsultationRead.model_validate(consultation)
         db.commit()

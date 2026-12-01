@@ -27,7 +27,10 @@ CSRFProtection = Annotated[
 
 @router.get("", response_model=list[DoctorRead])
 def list_doctors(
-    _admin: AdminUser,
+    _user: Annotated[
+    AuthUserPublic,
+    Depends(require_roles("Admin", "Receptionist")),
+],
     db: Session = Depends(get_db),
     is_active: bool | None = Query(default=None),
     search: str | None = Query(default=None, max_length=100),

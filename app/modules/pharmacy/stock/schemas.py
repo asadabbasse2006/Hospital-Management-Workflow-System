@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, EmailStr
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, EmailStr, field_validator
 
 
 class SupplierCreate(BaseModel):
@@ -169,3 +169,42 @@ class StockBalanceRead(BaseModel):
     near_expiry_stock: Decimal
     available_batch_count: int
     is_low_stock: bool
+    
+
+class StockAdjustmentCreate(BaseModel):
+    @field_validator("quantity_change")
+    @classmethod
+    def validate_quantity_change(cls, value):
+        if value == 0:
+            raise ValueError("Adjustment quantity cannot be zero.")
+        return value
+
+    quantity_change: Decimal = Field(
+    max_digits=12,
+    decimal_places=3,
+    json_schema_extra={"not": {"const": 0}},
+)
+    reference_number: str | None = Field(
+        default=None,
+        max_length=100,
+    )
+    notes: str = Field(
+        min_length=3,
+        max_length=1000,
+    )
+
+    @field_validator("notes")
+    @classmethod
+    def clean_notes(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Adjustment reason is required.")
+        return value
+
+    @field_validator("reference_number")
+    @classmethod
+    def clean_reference(cls, value):
+        if value is not None:
+            value = value.strip()
+            return value or None
+        return value

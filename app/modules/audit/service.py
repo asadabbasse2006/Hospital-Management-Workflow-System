@@ -19,7 +19,7 @@ from typing import Any
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
-
+from app.db.models import Role
 from app.modules.audit.models import AuditLog
 
 # --- Action names (keep stable: they are queried and reported on) -----------
@@ -33,6 +33,27 @@ USER_CREATED = "user.created"
 USER_UPDATED = "user.updated"
 USER_STATUS_CHANGED = "user.status_changed"
 USER_UNLOCKED = "user.unlocked"
+
+# Patient management
+PATIENT_CREATED = "patient.created"
+PATIENT_UPDATED = "patient.updated"
+
+# Visit management
+VISIT_CREATED = "visit.created"
+VISIT_STATUS_CHANGED = "visit.status_changed"
+
+APPOINTMENT_CREATED = "appointment.created"
+APPOINTMENT_UPDATED = "appointment.updated"
+APPOINTMENT_STATUS_CHANGED = "appointment.status_changed"
+APPOINTMENT_ARRIVED = "appointment.arrived"
+
+CONSULTATION_CREATED = "consultation.created"
+CONSULTATION_UPDATED = "consultation.updated"
+CONSULTATION_COMPLETED = "consultation.completed"
+
+# Billing
+BILLING_INVOICE_CREATED = "billing.invoice_created"
+BILLING_PAYMENT_RECEIVED = "billing.payment_received"
 
 # Laboratory. Details hold identifiers and statuses only, never clinical values:
 # the audit log is readable by Admins, who must not see lab results (BR-9).
@@ -49,6 +70,19 @@ LAB_REPORT_VIEWED = "lab.report_viewed"
 LAB_CORRECTION_REQUESTED = "lab.correction_requested"
 LAB_CORRECTION_COMPLETED = "lab.correction_completed"
 LAB_CORRECTION_REJECTED = "lab.correction_rejected"
+
+PHARMACY_PURCHASE_ORDER_CREATED = "pharmacy.purchase_order_created"
+PHARMACY_PURCHASE_ORDER_ORDERED = "pharmacy.purchase_order_ordered"
+PHARMACY_STOCK_RECEIVED = "pharmacy.stock_received"
+PHARMACY_STOCK_ADJUSTED = "pharmacy.stock_adjusted"
+
+PHARMACY_PRESCRIPTION_CREATED = "pharmacy.prescription_created"
+PHARMACY_PRESCRIPTION_UPDATED = "pharmacy.prescription_updated"
+PHARMACY_PRESCRIPTION_ITEM_ADDED = "pharmacy.prescription_item_added"
+PHARMACY_PRESCRIPTION_ITEM_REMOVED = "pharmacy.prescription_item_removed"
+PHARMACY_PRESCRIPTION_ISSUED = "pharmacy.prescription_issued"
+
+PHARMACY_DISPENSING_CREATED = "pharmacy.dispensing_created"
 
 _CHAIN_LOCK_KEY = 727_001  # arbitrary app-wide advisory lock id
 _REDACTED = "[redacted]"
@@ -167,14 +201,26 @@ def record(
     occurred_at = datetime.now(timezone.utc)
     actor_id = getattr(actor, "id", None)
     username = getattr(actor, "username", None) or actor_username
-    role = getattr(actor, "role", None)
+
+    role_id = getattr(actor, "role_id", None)
+    role = None
+
+    if role_id is not None:
+        role = db.get(Role, role_id)
+
+    actor_role = (
+        role.name
+        if role is not None
+        else getattr(actor, "role", None)
+    )
+
     entity = str(entity_id) if entity_id is not None else None
 
     payload = _payload(
         occurred_at=occurred_at,
         actor_user_id=actor_id,
         actor_username=(username[:100] if username else None),
-        actor_role=role,
+        actor_role=actor_role,
         action=action,
         outcome=outcome,
         entity_type=entity_type,

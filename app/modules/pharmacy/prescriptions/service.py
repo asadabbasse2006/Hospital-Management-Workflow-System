@@ -6,7 +6,9 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import Prescription
+from app.db.models import Prescription, User
+from app.modules.audit import service as audit
+
 from app.modules.pharmacy.prescriptions import repository
 from app.modules.pharmacy.prescriptions.schemas import (
     PrescriptionCreate,
@@ -97,6 +99,25 @@ def create_prescription_draft(
         )
 
         result = PrescriptionRead.model_validate(prescription)
+        
+        actor = db.get(User, doctor_user_id)
+        if actor is None:
+            raise HTTPException(
+                status_code=401,
+                detail="The authenticated user no longer exists.",
+            )
+
+        audit.record(
+            db,
+            action=audit.PHARMACY_PRESCRIPTION_CREATED,
+            actor=actor,
+            entity_type="prescription",
+            entity_id=str(prescription.id),
+            details={
+                "consultation_id": prescription.consultation_id,
+                "status": prescription.status,
+            },
+        )
         db.commit()
         return result
 
@@ -195,6 +216,26 @@ def update_prescription_draft(
         db.flush()
 
         result = PrescriptionRead.model_validate(prescription)
+        
+        actor = db.get(User, doctor_user_id)
+        if actor is None:
+            raise HTTPException(
+                status_code=401,
+                detail="The authenticated user no longer exists.",
+            )
+
+        audit.record(
+            db,
+            action=audit.PHARMACY_PRESCRIPTION_UPDATED,
+            actor=actor,
+            entity_type="prescription",
+            entity_id=str(prescription.id),
+            details={
+                "updated_fields": sorted(changes.keys()),
+                "status": prescription.status,
+            },
+        )
+        
         db.commit()
         return result
 
@@ -250,6 +291,26 @@ def add_prescription_item(
         prescription.updated_at = datetime.now(KARACHI_TIMEZONE)
 
         result = PrescriptionItemRead.model_validate(item)
+        
+        actor = db.get(User, doctor_user_id)
+        if actor is None:
+            raise HTTPException(
+                status_code=401,
+                detail="The authenticated user no longer exists.",
+            )
+
+        audit.record(
+            db,
+            action=audit.PHARMACY_PRESCRIPTION_ITEM_ADDED,
+            actor=actor,
+            entity_type="prescription",
+            entity_id=str(prescription.id),
+            details={
+                "prescription_item_id": item.id,
+                "medicine_id": item.medicine_id,
+            },
+        )
+        
         db.commit()
         return result
 
@@ -292,6 +353,25 @@ def remove_prescription_item(
             )
 
         repository.delete_prescription_item(db, item)
+        
+        actor = db.get(User, doctor_user_id)
+        if actor is None:
+            raise HTTPException(
+                status_code=401,
+                detail="The authenticated user no longer exists.",
+            )
+
+        audit.record(
+            db,
+            action=audit.PHARMACY_PRESCRIPTION_ITEM_REMOVED,
+            actor=actor,
+            entity_type="prescription",
+            entity_id=str(prescription.id),
+            details={
+                "prescription_item_id": item_id,
+            },
+        )
+        
 
         prescription.updated_at = datetime.now(KARACHI_TIMEZONE)
 
@@ -353,6 +433,27 @@ def issue_prescription(
         db.flush()
 
         result = PrescriptionRead.model_validate(prescription)
+        
+        actor = db.get(User, doctor_user_id)
+        if actor is None:
+            raise HTTPException(
+                status_code=401,
+                detail="The authenticated user no longer exists.",
+            )
+
+        audit.record(
+            db,
+            action=audit.PHARMACY_PRESCRIPTION_ISSUED,
+            actor=actor,
+            entity_type="prescription",
+            entity_id=str(prescription.id),
+            details={
+                "prescription_number": prescription.prescription_number,
+                "status": prescription.status,
+                "item_count": len(prescription.items),
+            },
+        )
+        
         db.commit()
         return result
 

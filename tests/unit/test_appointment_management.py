@@ -7,6 +7,8 @@ from app.db.models import Appointment, DoctorProfile, Patient, Role, User
 from app.main import app
 from app.modules.auth.security import hash_password
 
+from app.modules.audit.models import AuditLog
+
 HOSPITAL_TIMEZONE = ZoneInfo("Asia/Karachi")
 
 
@@ -150,6 +152,23 @@ def test_create_appointment_receptionist_success(client, db, appointment_setup):
     assert data["doctor_name"] == "Dr. Alpha"
     assert data["status"] == "Pending"
     assert data["notes"] == "Follow-up checkup"
+    
+    audit_entry = (
+        db.query(AuditLog)
+        .filter_by(
+            action="appointment.created",
+            entity_type="appointment",
+            entity_id=str(data["id"]),
+            )
+        .one()
+        )
+
+    assert audit_entry.actor_user_id == appointment_setup["receptionist"].id
+    assert audit_entry.actor_username == "recep.alpha"
+    assert audit_entry.outcome == "success"
+    assert audit_entry.details["appointment_id"] == data["id"]
+    assert audit_entry.details["patient_id"] == (appointment_setup["patient_one"].patient_id)
+    assert audit_entry.details["doctor_id"] == appointment_setup["doctor_one"].id
 
 
 def test_create_appointment_with_patient_business_id(client, db, appointment_setup):
@@ -406,6 +425,23 @@ def test_update_appointment_reschedule_and_scoping(client, db, appointment_setup
     )
     assert patch_res.status_code == 200
     assert patch_res.json()["notes"] == "Updated note"
+    audit_entry = (
+        db.query(AuditLog)
+        .filter_by(
+            action="appointment.updated",
+            entity_type="appointment",
+            entity_id=str(app_id),
+            )
+        .one()
+        )
+
+    assert audit_entry.actor_user_id == appointment_setup["receptionist"].id
+    assert audit_entry.actor_username == "recep.alpha"
+    assert audit_entry.outcome == "success"
+    assert set(audit_entry.details["updated_fields"]) == {
+        "appointment_datetime",
+        "notes",
+    }
 
     # Dr. Beta attempts to update Dr. Alpha's appointment (404)
     beta_csrf = login_helper(client, "dr.beta", "DoctorPass!2")
@@ -452,6 +488,21 @@ def test_status_transitions_and_rules(client, db, appointment_setup):
         json={"status": "Booked"},
     )
     assert res_book.status_code == 200
+    
+    audit_entry = (
+        db.query(AuditLog)
+        .filter_by(
+            action="appointment.status_changed",
+            entity_type="appointment",
+            entity_id=str(app_id),
+            )
+        .one()
+        )
+
+    assert audit_entry.actor_user_id == appointment_setup["receptionist"].id
+    assert audit_entry.actor_username == "recep.alpha"
+    assert audit_entry.details["from_status"] == "Pending"
+    assert audit_entry.details["to_status"] == "Booked"
 
     # Login again as Doctor Alpha because Receptionist login replaced the session cookie.
     alpha_csrf = login_helper(client, "dr.alpha", "DoctorPass!1")
@@ -670,6 +721,22 @@ def test_receptionist_arrival_creates_one_linked_visit(client, db, appointment_s
     assert history[0].changed_by_user_id == appointment_setup["receptionist"].id
     assert history[0].from_status == "Created"
     assert history[0].to_status == "Receptionist"
+    
+    arrival_audit = (
+        db.query(AuditLog)
+        .filter_by(
+            action="appointment.arrived",
+            entity_type="appointment",
+            entity_id=str(appointment_id),
+            )
+        .one()
+        )
+
+    assert arrival_audit.actor_user_id == appointment_setup["receptionist"].id
+    assert arrival_audit.actor_username == "recep.alpha"
+    assert arrival_audit.details["from_status"] == "Booked"
+    assert arrival_audit.details["to_status"] == "Arrived"
+    assert arrival_audit.details["visit_id"] == visit.visit_id
 
 
 def test_repeated_arrival_returns_existing_visit(client, db, appointment_setup):
@@ -705,6 +772,18 @@ def test_repeated_arrival_returns_existing_visit(client, db, appointment_setup):
 
     visits = db.query(Visit).filter_by(appointment_id=appointment_id).all()
     assert len(visits) == 1
+    
+    arrival_audit_count = (
+        db.query(AuditLog)
+        .filter_by(
+            action="appointment.arrived",
+            entity_type="appointment",
+            entity_id=str(appointment_id),
+            )
+        .count()
+        )
+
+    assert arrival_audit_count == 1
 
 
 def test_doctor_cannot_register_appointment_arrival(client, appointment_setup):

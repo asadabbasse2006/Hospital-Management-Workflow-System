@@ -8,6 +8,8 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 
+from app.modules.audit.models import AuditLog
+
 from app.db.models import (
     Medicine,
     MedicineCategory,
@@ -152,6 +154,26 @@ def test_receive_stock_creates_batch_and_movement(
 
     assert result.status == "Partially Received"
     assert result.items[0].quantity_received == Decimal("4.000")
+    
+    audit_entry = db.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "pharmacy.stock_received",
+            AuditLog.entity_type == "stock_batch",
+            AuditLog.entity_id == str(batch.id),
+        )
+    )
+
+    assert audit_entry is not None
+    assert audit_entry.actor_user_id == setup["user"].id
+    assert audit_entry.actor_username == setup["user"].username
+    assert audit_entry.actor_role == "Pharmacy Assistant"
+
+    assert audit_entry.details["batch_number"] == batch.batch_number
+    assert audit_entry.details["medicine_id"] == setup["medicine"].id
+    assert audit_entry.details["purchase_order_id"] == setup["purchase_order"].id
+    assert audit_entry.details["order_number"] == setup["purchase_order"].order_number
+    assert audit_entry.details["received_quantity"] == "4.000"
+    assert audit_entry.details["purchase_order_status"] == "Partially Received"
 
 
 def test_receive_stock_rejects_over_receiving(

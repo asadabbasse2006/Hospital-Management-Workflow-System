@@ -9,6 +9,7 @@ from app.db.models import Appointment, Patient, User
 from app.modules.patients.schemas import VisitRead
 from app.modules.patients.service import _new_visit
 from app.modules.appointments.schemas import AppointmentArrivalRead
+from app.modules.audit import service as audit
 
 from app.db.models import Appointment, Patient, User
 from app.modules.appointments import repository
@@ -149,6 +150,23 @@ def create_appointment(
 
     try:
         db.flush()
+
+        actor = db.get(User, actor_id)
+
+        audit.record(
+            db,
+            action=audit.APPOINTMENT_CREATED,
+            actor=actor,
+            entity_type="appointment",
+            entity_id=str(appointment.id),
+            details={
+                "appointment_id": appointment.id,
+                "patient_id": patient.patient_id,
+                "doctor_id": doctor.id,
+                "status": appointment.status,
+            },
+        )
+
         result = _to_read(appointment, patient, doctor)
         db.commit()
         return result
@@ -330,6 +348,20 @@ def update_appointment(
 
     try:
         db.flush()
+
+        actor = db.get(User, actor_id)
+
+        audit.record(
+            db,
+            action=audit.APPOINTMENT_UPDATED,
+            actor=actor,
+            entity_type="appointment",
+            entity_id=str(appointment.id),
+            details={
+                "updated_fields": sorted(data.model_fields_set),
+            },
+        )
+
         result = _to_read(appointment, patient, new_doctor)
         db.commit()
         return result
@@ -403,10 +435,26 @@ def transition_appointment_status(
             detail="Doctors cannot confirm/book appointments directly.",
         )
 
+    old_status = appointment.status
     appointment.status = target_status
 
     try:
         db.flush()
+
+        actor = db.get(User, actor_id)
+
+        audit.record(
+            db,
+            action=audit.APPOINTMENT_STATUS_CHANGED,
+            actor=actor,
+            entity_type="appointment",
+            entity_id=str(appointment.id),
+            details={
+                "from_status": old_status,
+                "to_status": target_status,
+            },
+        )
+
         result = _to_read(appointment, patient, doctor)
         db.commit()
         return result
@@ -472,8 +520,24 @@ def arrive_appointment(
             appointment_id=appointment.id,
         )
 
+        old_status = appointment.status
         appointment.status = "Arrived"
         db.flush()
+
+        actor = db.get(User, actor_user_id)
+
+        audit.record(
+            db,
+            action=audit.APPOINTMENT_ARRIVED,
+            actor=actor,
+            entity_type="appointment",
+            entity_id=str(appointment.id),
+            details={
+                "from_status": old_status,
+                "to_status": "Arrived",
+                "visit_id": visit.visit_id,
+            },
+        )
 
         result = AppointmentArrivalRead(
             appointment=_to_read(appointment, patient, doctor),

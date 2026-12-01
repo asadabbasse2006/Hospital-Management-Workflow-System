@@ -20,6 +20,7 @@ from app.modules.pharmacy.stock.schemas import (
     StockReceiptCreate,
     StockBatchRead,
     StockBalanceRead,
+    StockAdjustmentCreate,
 )
 from app.modules.pharmacy.stock.service import (
     create_supplier,
@@ -33,6 +34,7 @@ from app.modules.pharmacy.stock.service import (
     receive_purchase_order_item,
     get_stock_batches,
     get_stock_balances,
+    adjust_stock,
 )
 
 router = APIRouter(
@@ -186,6 +188,7 @@ def mark_order_as_ordered(
     return mark_purchase_order_ordered(
         db=db,
         purchase_order_id=purchase_order_id,
+        current_user_id=current_user.id,
     )
 
 @purchase_order_router.post(
@@ -233,6 +236,27 @@ def read_stock_batches(
         include_expired=include_expired,
         include_depleted=include_depleted,
     )
+
+
+@stock_batch_router.post(
+    "/batches/{batch_id}/adjustments",
+    response_model=StockBatchRead,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(require_csrf)],
+)
+def adjust_stock_batch(
+    batch_id: int,
+    data: StockAdjustmentCreate,
+    current_user: PharmacyStaff,
+    db: Session = Depends(get_db),
+):
+    return adjust_stock(
+        db=db,
+        batch_id=batch_id,
+        data=data,
+        current_user_id=current_user.id,
+    )
+
 
 @stock_batch_router.get(
     "/balances",

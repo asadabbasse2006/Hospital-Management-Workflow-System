@@ -6,6 +6,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from pathlib import Path
+
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -33,6 +35,7 @@ from app.modules.pharmacy.stock.router import (
 )
 from app.modules.pharmacy.prescriptions.router import router as prescription_router
 from app.modules.pharmacy.dispensing.router import router as dispensing_router
+from app.modules.dashboard.router import router as dashboard_router
 
 from app.db.session import engine
 
@@ -48,13 +51,19 @@ app = FastAPI(
 )
 
 # CORS: origins come from settings (CORS_ALLOWED_ORIGINS), not source code.
+from fastapi.middleware.cors import CORSMiddleware
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_allowed_origins,
-    allow_credentials=True,
+    allow_origins=[
+        "http://127.0.0.1:5173",   # npm run dev
+        "http://127.0.0.1:4173",   # npm run preview
+    ],
+    allow_credentials=True,                      # needed for the session cookie
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-CSRF-Token", "X-Request-ID"],
+    allow_headers=["Content-Type", "Accept", "X-CSRF-Token"],  # X-CSRF-Token is required
 )
+
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestContextMiddleware)
 
@@ -74,11 +83,21 @@ app.include_router(purchase_order_router,prefix="/api/v1")
 app.include_router(stock_batch_router,prefix="/api/v1")
 app.include_router(prescription_router, prefix="/api/v1")
 app.include_router(dispensing_router,prefix="/api/v1")
+app.include_router(dashboard_router, prefix="/api/v1")
 
 app.state.limiter = limiter
 app.add_exception_handler(
     RateLimitExceeded,
     _rate_limit_exceeded_handler,
+)
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = BASE_DIR / "frontend"
+
+app.mount(
+    "/frontend",
+    StaticFiles(directory=FRONTEND_DIR),
+    name="frontend"
 )
 
 app.include_router(auth_router, prefix="/api/v1")

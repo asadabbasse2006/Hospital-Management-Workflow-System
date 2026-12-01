@@ -11,7 +11,9 @@ from app.db.models import (
     Invoice,
     InvoiceItem,
     Payment,
+    User,
 )
+from app.modules.audit import service as audit
 from app.modules.billing.repository import (
     get_invoice_by_number,
     get_invoice_by_visit_id,
@@ -229,6 +231,27 @@ def create_invoice(
 
         db.flush()
 
+        actor = db.get(User, actor_user_id)
+
+        if actor is None:
+            raise HTTPException(
+                status_code=401,
+                detail="The authenticated user no longer exists.",
+            )
+
+        audit.record(
+            db,
+            action=audit.BILLING_INVOICE_CREATED,
+            actor=actor,
+            entity_type="invoice",
+            entity_id=str(invoice.id),
+            details={
+                "invoice_number": invoice.invoice_number,
+                "visit_id": visit.visit_id,
+                "status": invoice.status,
+            },
+        )
+
         result = _build_invoice_response(db, invoice)
 
         db.commit()
@@ -330,6 +353,8 @@ def record_payment(
                 status_code=409,
                 detail="Payments cannot be recorded against a cancelled invoice.",
             )
+            
+        previous_status = invoice.status
 
         amount_paid = _get_amount_paid(db, invoice.id)
         outstanding_balance = invoice.total_amount - amount_paid
@@ -362,6 +387,29 @@ def record_payment(
             invoice.status = "Partially Paid"
 
         db.flush()
+
+        actor = db.get(User, actor_user_id)
+
+        if actor is None:
+            raise HTTPException(
+                status_code=401,
+                detail="The authenticated user no longer exists.",
+            )
+
+        audit.record(
+            db,
+            action=audit.BILLING_PAYMENT_RECEIVED,
+            actor=actor,
+            entity_type="invoice",
+            entity_id=str(invoice.id),
+            details={
+                "invoice_number": invoice.invoice_number,
+                "payment_id": payment.id,
+                "payment_method": payment.payment_method,
+                "from_status": previous_status,
+                "to_status": invoice.status,
+            },
+        )
 
         result = _build_invoice_response(
             db,

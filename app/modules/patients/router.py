@@ -116,16 +116,17 @@ def update_patient_record(
     current_user: UserPublic = Depends(get_current_user),
 ):
     return update_patient(
-        db=db,
-        patient_business_id=patient_business_id,
-        data=data,
-        can_update_phone=(current_user.role in ("Receptionist", "Admin")),
-        doctor_user_id=(
-            current_user.id
-            if current_user.role == "Doctor"
-            else None
-        ),
-    )
+    db=db,
+    patient_business_id=patient_business_id,
+    data=data,
+    can_update_phone=(current_user.role in ("Receptionist", "Admin")),
+    actor_user_id=current_user.id,
+    doctor_user_id=(
+        current_user.id
+        if current_user.role == "Doctor"
+        else None
+    ),
+)
 
 
 @router.get(

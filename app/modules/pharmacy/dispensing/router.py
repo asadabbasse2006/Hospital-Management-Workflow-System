@@ -4,15 +4,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.modules.auth.dependencies import get_current_user
-from app.modules.auth.dependencies import require_roles
+from app.modules.auth.dependencies import (
+    get_current_user,
+    require_csrf,
+    require_roles,
+)
+from app.modules.auth.schemas import UserPublic
 from app.db.session import get_db
 from app.modules.pharmacy.dispensing import service
 from app.modules.pharmacy.dispensing.schemas import (
     DispensingCreate,
     DispensingRead,
 )
-from app.modules.auth.schemas import UserPublic
 
 
 router = APIRouter(
@@ -20,6 +23,7 @@ router = APIRouter(
     tags=["Pharmacy Dispensing"],
     dependencies=[Depends(get_current_user)],
 )
+
 
 PharmacyStaff = Annotated[
     UserPublic,
@@ -31,6 +35,7 @@ PharmacyStaff = Annotated[
     "/",
     response_model=DispensingRead,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
 )
 def create_dispensing(
     payload: DispensingCreate,

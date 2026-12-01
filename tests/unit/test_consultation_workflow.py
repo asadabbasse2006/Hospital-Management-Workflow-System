@@ -11,6 +11,8 @@ from app.db.models import (
     Visit,
     VisitStatusHistory,
 )
+
+from app.modules.audit.models import AuditLog
 from app.main import app
 from app.modules.auth.security import hash_password
 from app.modules.patients.schemas import CreateVisitRequest
@@ -185,10 +187,32 @@ def test_doctor_can_create_and_read_consultation_draft(
     ).one()
 
     assert consultation.status == "Draft"
+    
+    audit_entry = (
+        db.query(AuditLog)
+        .filter_by(
+            action="consultation.created",
+            entity_type="consultation",
+            entity_id=str(consultation.id),
+        )
+        .one()
+    )
+
+    assert audit_entry.actor_user_id == consultation_setup["doctor_one"].id
+    assert audit_entry.actor_username == "consult.dr.alpha"
+    assert audit_entry.outcome == "success"
+    assert audit_entry.details["visit_id"] == visit_id
+    assert audit_entry.details["status"] == "Draft"
+
+    # Clinical information must not appear in audit metadata.
+    assert "diagnosis" not in audit_entry.details
+    assert "chief_complaint" not in audit_entry.details
+    assert "treatment_plan" not in audit_entry.details
 
 
 def test_doctor_can_update_consultation_draft(
     client,
+    db,
     consultation_setup,
 ):
     csrf = login_helper(
@@ -220,6 +244,31 @@ def test_doctor_can_update_consultation_draft(
     assert updated["chief_complaint"] == "Updated complaint"
     assert updated["diagnosis"] == "Migraine"
     assert updated["status"] == "Draft"
+    
+    consultation = db.query(Consultation).filter_by(
+        visit_id=updated["visit_id"]
+        ).one()
+
+    audit_entry = (
+        db.query(AuditLog)
+        .filter_by(
+            action="consultation.updated",
+            entity_type="consultation",
+            entity_id=str(consultation.id),
+        )
+        .one()
+    )
+
+    assert audit_entry.actor_user_id == consultation_setup["doctor_one"].id
+    assert audit_entry.actor_username == "consult.dr.alpha"
+    assert audit_entry.details["visit_id"] == visit_id
+    assert set(audit_entry.details["updated_fields"]) == {
+        "chief_complaint",
+        "diagnosis",
+    }
+
+    assert "Migraine" not in str(audit_entry.details)
+    assert "Updated complaint" not in str(audit_entry.details)
 
 
 
@@ -377,10 +426,56 @@ def test_doctor_can_complete_consultation_and_visit_atomically(
     assert history.from_status == "With Doctor"
     assert history.changed_by_user_id == consultation_setup["doctor_one"].id
     assert history.reason == "Clinical consultation completed"
+    
+    consultation_audit = (
+        db.query(AuditLog)
+        .filter_by(
+            action="consultation.completed",
+            entity_type="consultation",
+            entity_id=str(consultation_pk),
+        )
+        .one()
+    )
+
+    assert consultation_audit.actor_user_id == consultation_setup["doctor_one"].id
+    assert consultation_audit.actor_username == "consult.dr.alpha"
+    assert consultation_audit.details["visit_id"] == visit_id
+    assert consultation_audit.details["status"] == "Completed"
+
+    visit_audit_entries = (
+        db.query(AuditLog)
+        .filter_by(
+            action="visit.status_changed",
+            entity_type="visit",
+            entity_id=visit_id,
+            )
+        
+        .all()
+        )
+
+    visit_audit = next(
+        (
+            entry
+            for entry in visit_audit_entries
+            if entry.details.get("to_status") == "Completed"
+        ),
+        None,
+    )
+
+    assert visit_audit is not None
+    assert visit_audit.actor_user_id == consultation_setup["doctor_one"].id
+    assert visit_audit.actor_username == "consult.dr.alpha"
+    assert visit_audit.details["from_status"] == "With Doctor"
+    assert visit_audit.details["to_status"] == "Completed"
+
+    assert visit_audit.actor_user_id == consultation_setup["doctor_one"].id
+    assert visit_audit.details["from_status"] == "With Doctor"
+    assert visit_audit.details["to_status"] == "Completed"
 
 
 def test_completed_consultation_cannot_be_updated(
     client,
+    db,
     consultation_setup,
 ):
     csrf = login_helper(
@@ -411,6 +506,20 @@ def test_completed_consultation_cannot_be_updated(
     )
 
     assert update_response.status_code == 409
+    
+    consultation = db.query(Consultation).one()
+
+    update_audit_count = (
+        db.query(AuditLog)
+        .filter_by(
+            action="consultation.updated",
+            entity_type="consultation",
+            entity_id=str(consultation.id),
+        )
+        .count()
+    )
+
+    assert update_audit_count == 0
 
 
 def test_completed_consultation_cannot_be_completed_again(

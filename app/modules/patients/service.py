@@ -17,6 +17,8 @@ from app.db.models import (
     VisitStatusHistory
 )
 
+from app.modules.audit import service as audit
+
 from app.modules.patients.schemas import (
     CreateVisitRequest,
     PatientCreate,
@@ -141,6 +143,23 @@ def _new_visit(
         )
     )
     db.flush()
+    
+    actor = db.get(User, actor_user_id)
+
+    audit.record(
+        db,
+        action=audit.VISIT_CREATED,
+        actor=actor,
+        entity_type="visit",
+        entity_id=visit.visit_id,
+        details={
+            "visit_id": visit.visit_id,
+            "patient_id": patient.patient_id,
+            "doctor_id": doctor_id,
+            "priority": priority,
+            "appointment_id": appointment_id,
+        },
+    )
 
     return visit
 
@@ -179,6 +198,20 @@ def register_patient_with_first_visit(
             doctor_id=data.doctor_id,
             priority=data.priority,
             actor_user_id=actor_user_id,
+        )
+        
+        actor = db.get(User, actor_user_id)
+
+        audit.record(
+            db,
+            action=audit.PATIENT_CREATED,
+            actor=actor,
+            entity_type="patient",
+            entity_id=patient.patient_id,
+            details={
+                "patient_id": patient.patient_id,
+                "initial_visit_id": visit.visit_id,
+            },
         )
 
 
@@ -313,6 +346,7 @@ def update_patient(
     *,
     can_update_phone: bool,
     doctor_user_id: int | None = None,
+    actor_user_id: int,
 ) -> PatientRead:
     """Update permitted patient fields and enforce field-level access."""
     changes = data.model_dump(exclude_unset=True)
@@ -369,6 +403,20 @@ def update_patient(
             )
 
         db.flush()
+
+        actor = db.get(User, actor_user_id)
+
+        audit.record(
+            db,
+            action=audit.PATIENT_UPDATED,
+            actor=actor,
+            entity_type="patient",
+            entity_id=patient.patient_id,
+            details={
+                "updated_fields": sorted(changes.keys()),
+            },
+        )
+
         result = PatientRead.model_validate(patient)
         db.commit()
         return result
@@ -440,6 +488,21 @@ def transition_visit(
         )
 
         db.flush()
+
+        actor = db.get(User, actor_user_id)
+
+        audit.record(
+            db,
+            action=audit.VISIT_STATUS_CHANGED,
+            actor=actor,
+            entity_type="visit",
+            entity_id=visit.visit_id,
+            details={
+                "from_status": old_status,
+                "to_status": target_status,
+            },
+        )
+
         db.commit()
         db.refresh(visit)
         return visit

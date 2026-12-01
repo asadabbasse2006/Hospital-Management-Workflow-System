@@ -973,10 +973,6 @@ class StockBatch(Base):
             name="stock_batch_available_nonnegative",
         ),
         CheckConstraint(
-            "available_quantity <= received_quantity",
-            name="stock_batch_available_not_exceed_received",
-        ),
-        CheckConstraint(
             "purchase_cost >= 0",
             name="stock_batch_purchase_cost_nonnegative",
         ),

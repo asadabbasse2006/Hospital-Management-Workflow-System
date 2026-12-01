@@ -339,3 +339,22 @@ def get_stock_balance_rows(
     )
 
     return db.execute(statement).mappings().all()
+
+
+def get_stock_batch_by_id(
+    db: Session,
+    batch_id: int,
+    for_update: bool = False,
+) -> StockBatch | None:
+    statement = select(StockBatch).where(
+        StockBatch.id == batch_id
+    )
+
+    if for_update:
+        statement = (
+            statement
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+
+    return db.scalar(statement)

@@ -11,6 +11,8 @@ from app.db.models import (
     User,
     Visit,
 )
+
+from app.modules.audit.models import AuditLog
 from app.modules.auth.security import hash_password
 
 
@@ -113,6 +115,7 @@ def login_billing_user(client, username, password):
 
 def test_create_invoice_includes_doctor_consultation_fee(
     client,
+    db,
     billing_setup,
 ):
     csrf_token = login_billing_user(
@@ -147,6 +150,29 @@ def test_create_invoice_includes_doctor_consultation_fee(
     assert data["items"][0]["description"] == "Doctor consultation fee"
     assert Decimal(data["items"][0]["unit_price"]) == Decimal("500.00")
     assert Decimal(data["items"][0]["line_total"]) == Decimal("500.00")
+    
+    audit_entry = (
+        db.query(AuditLog)
+        .filter_by(
+            action="billing.invoice_created",
+            entity_type="invoice",
+            entity_id=str(data["id"]),
+        )
+        .one()
+    )
+
+    assert audit_entry.actor_user_id == billing_setup["receptionist"].id
+    assert audit_entry.actor_username == billing_setup["receptionist"].username
+    assert audit_entry.actor_role == "Receptionist"
+
+    assert audit_entry.details["invoice_number"] == data["invoice_number"]
+    assert audit_entry.details["visit_id"] == billing_setup["visit"].visit_id
+    assert audit_entry.details["status"] == "Unpaid"
+
+    # Audit metadata must not contain financial or patient-sensitive details.
+    assert "amount" not in audit_entry.details
+    assert "total_amount" not in audit_entry.details
+    assert "patient_name" not in audit_entry.details
 
 
 def test_create_invoice_with_additional_items_and_discount(
@@ -189,6 +215,7 @@ def test_create_invoice_with_additional_items_and_discount(
 
 def test_invoice_supports_partial_and_full_payments(
     client,
+    db,
     billing_setup,
 ):
     csrf_token = login_billing_user(
@@ -244,6 +271,46 @@ def test_invoice_supports_partial_and_full_payments(
     assert Decimal(second_data["outstanding_balance"]) == Decimal("0.00")
     assert second_data["status"] == "Paid"
     assert len(second_data["payments"]) == 2
+    
+    payment_audit_entries = (
+        db.query(AuditLog)
+        .filter_by(
+            action="billing.payment_received",
+            entity_type="invoice",
+        )
+        .all()
+    )
+
+    payment_audit_entries = [
+        entry
+        for entry in payment_audit_entries
+        if entry.details.get("invoice_number") == invoice_number
+    ]
+
+    assert len(payment_audit_entries) == 2
+
+    payment_audit_entries.sort(
+        key=lambda entry: entry.details["payment_id"]
+    )
+
+    first_audit, second_audit = payment_audit_entries
+
+    for entry in payment_audit_entries:
+        assert entry.actor_user_id == billing_setup["receptionist"].id
+        assert entry.actor_username == billing_setup["receptionist"].username
+        assert entry.entity_id is not None
+        assert entry.details["invoice_number"] == invoice_number
+        assert "amount" not in entry.details
+        assert "reference_number" not in entry.details
+        assert "notes" not in entry.details
+
+    assert first_audit.details["from_status"] == "Unpaid"
+    assert first_audit.details["to_status"] == "Partially Paid"
+    assert first_audit.details["payment_method"] == "Cash"
+
+    assert second_audit.details["from_status"] == "Partially Paid"
+    assert second_audit.details["to_status"] == "Paid"
+    assert second_audit.details["payment_method"] == "Card"
 
 
 def test_payment_cannot_exceed_outstanding_balance(

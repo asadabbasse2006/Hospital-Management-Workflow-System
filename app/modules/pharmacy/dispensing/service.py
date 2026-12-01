@@ -1,18 +1,15 @@
-
-from decimal import Decimal
-
+from app.core.ids import yearly_code
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.db.models import Medicine
+from app.db.models import Medicine, User
+from app.modules.audit import service as audit
+
 from app.modules.pharmacy.dispensing import repository
 from app.modules.pharmacy.dispensing.schemas import (
     DispensingCreate,
     DispensingRead,
 )
-
-# Add the same yearly_code import used in:
-# app/modules/pharmacy/prescriptions/service.py
 
 
 def create_dispensing(
@@ -107,26 +104,47 @@ def create_dispensing(
         # Plan all allocations before changing stock.
         allocations = []
 
+        # Cache locked batches by medicine.
+        batches_by_medicine = {}
+
+        # Track quantities already allocated from each batch.
+        planned_batch_remaining = {}
+
         for line in lines:
+            medicine_id = line["medicine_id"]
             remaining_to_allocate = line["quantity"]
 
-            batches = repository.get_medicine_stock_batches(
-                db,
-                line["medicine_id"],
-                for_update=True,
-            )
+            # Fetch and lock batches only once per medicine.
+            if medicine_id not in batches_by_medicine:
+                batches = repository.get_medicine_stock_batches(
+                    db,
+                    medicine_id,
+                    for_update=True,
+                )
 
+                batches_by_medicine[medicine_id] = batches
+
+                for batch in batches:
+                    planned_batch_remaining[batch.id] = (
+                        batch.available_quantity
+                    )
+
+            batches = batches_by_medicine[medicine_id]
+
+            # Allocate using FEFO order.
             for batch in batches:
                 if remaining_to_allocate <= 0:
                     break
 
+                available = planned_batch_remaining[batch.id]
+
+                if available <= 0:
+                    continue
+
                 quantity_to_take = min(
-                    batch.available_quantity,
+                    available,
                     remaining_to_allocate,
                 )
-
-                if quantity_to_take <= 0:
-                    continue
 
                 allocations.append({
                     "prescription_item": line["prescription_item"],
@@ -134,6 +152,7 @@ def create_dispensing(
                     "quantity": quantity_to_take,
                 })
 
+                planned_batch_remaining[batch.id] -= quantity_to_take
                 remaining_to_allocate -= quantity_to_take
 
             if remaining_to_allocate > 0:
@@ -141,10 +160,9 @@ def create_dispensing(
                     status_code=409,
                     detail=(
                         f"Insufficient usable stock for medicine "
-                        f"{line['medicine_id']}."
+                        f"{medicine_id}."
                     ),
                 )
-
         # All validation and stock allocation succeeded.
         dispensing_number = yearly_code(
             db,
@@ -204,6 +222,29 @@ def create_dispensing(
         )
 
         db.flush()
+        
+        actor = db.get(User, current_user.id)
+        if actor is None:
+            raise HTTPException(
+                status_code=401,
+                detail="The authenticated user no longer exists.",
+            )
+
+        audit.record(
+            db,
+            action=audit.PHARMACY_DISPENSING_CREATED,
+            actor=actor,
+            entity_type="dispensing",
+            entity_id=str(dispensing.id),
+            details={
+                "dispensing_number": dispensing.dispensing_number,
+                "prescription_id": prescription.id,
+                "prescription_number": prescription.prescription_number,
+                "status": prescription.status,
+                "item_count": len(payload.items),
+            },
+        )
+        
         dispensing_id = dispensing.id
 
         db.commit()

@@ -4,6 +4,11 @@ from decimal import Decimal
 import pytest
 
 from app.core.rate_limit import limiter
+
+from app.modules.audit.models import AuditLog
+
+from app.modules.pharmacy.prescriptions import service as prescription_service
+
 from app.db.models import (
     Consultation,
     DoctorProfile,
@@ -229,6 +234,17 @@ def add_medicine_item(
             "instructions": "Take after meals",
         },
     )
+    
+def get_prescription_audit(db, action, prescription_id):
+    return (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.action == action,
+            AuditLog.entity_type == "prescription",
+            AuditLog.entity_id == str(prescription_id),
+        )
+        .one()
+    )
 
 
 def test_prescription_routes_registered_in_openapi():
@@ -299,6 +315,82 @@ def test_doctor_can_create_prescription_for_completed_consultation(
     ).one()
 
     assert prescription.status == "Draft"
+    
+    audit_entry = get_prescription_audit(
+        db,
+        "pharmacy.prescription_created",
+        prescription.id,
+    )
+
+    assert audit_entry.actor_user_id == setup["doctor_one"].id
+    assert audit_entry.actor_username == setup["doctor_one"].username
+    assert audit_entry.entity_id == str(prescription.id)
+    assert audit_entry.details["consultation_id"] == consultation_id
+    assert audit_entry.details["status"] == "Draft"
+
+    assert "notes" not in audit_entry.details
+    
+    
+def test_prescription_creation_rolls_back_if_audit_fails(
+    client,
+    db,
+    prescription_setup,
+    monkeypatch,
+):
+    setup = prescription_setup
+
+    csrf = login_helper(
+        client,
+        "prescription.dr.alpha",
+        "DoctorPass!1",
+    )
+
+    consultation_id = create_completed_consultation(
+        client,
+        csrf,
+        setup["visit_business_id"],
+    )
+
+    def fail_audit(*args, **kwargs):
+        raise RuntimeError("Simulated audit failure")
+
+    monkeypatch.setattr(
+        prescription_service.audit,
+        "record",
+        fail_audit,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Simulated audit failure",
+    ):
+        create_prescription(
+            client,
+            csrf,
+            consultation_id,
+        )
+
+    db.expire_all()
+
+    saved_prescription = (
+        db.query(Prescription)
+        .filter_by(consultation_id=consultation_id)
+        .first()
+    )
+
+    assert saved_prescription is None
+
+    audit_entries = (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.action == "pharmacy.prescription_created",
+            AuditLog.details["consultation_id"].as_integer()
+            == consultation_id,
+        )
+        .all()
+    )
+
+    assert audit_entries == []
 
 
 def test_prescription_rejected_for_incomplete_consultation(
@@ -491,6 +583,7 @@ def test_inactive_medicine_cannot_be_added(
 
 def test_doctor_can_update_draft_prescription_notes(
     client,
+    db,
     prescription_setup,
 ):
     setup = prescription_setup
@@ -523,6 +616,17 @@ def test_doctor_can_update_draft_prescription_notes(
 
     assert update_response.status_code == 200, update_response.text
     assert update_response.json()["notes"] == "Updated prescription notes"
+    
+    audit_entry = get_prescription_audit(
+        db,
+        "pharmacy.prescription_updated",
+        prescription_id,
+    )
+
+    assert audit_entry.actor_user_id == setup["doctor_one"].id
+    assert audit_entry.details["updated_fields"] == ["notes"]
+    assert audit_entry.details["status"] == "Draft"
+    assert "Updated prescription notes" not in str(audit_entry.details)
 
 
 def test_empty_prescription_cannot_be_issued(
