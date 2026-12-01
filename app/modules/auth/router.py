@@ -10,6 +10,8 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.db.models import Role, User, UserSession
 from app.db.session import get_db
+from app.modules.audit import service as audit
+from app.modules.auth import service as auth_service
 from app.modules.auth.dependencies import (
     COOKIE_SECURE,
     SESSION_COOKIE_NAME,
@@ -35,7 +37,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.post("/login", response_model=LoginResponse)
-@limiter.limit("5/minute")
+@limiter.limit(settings.login_rate_limit_per_ip)
 def login(
     request: Request,
     response: Response,
@@ -44,36 +46,61 @@ def login(
 ):
     """Verify credentials and establish a server-side session."""
 
+    # Lock only the user row, so concurrent attempts count correctly.
     statement = (
         select(User, Role.name)
         .join(Role, Role.id == User.role_id)
         .where(User.username == data.username)
+        .with_for_update(of=User)
     )
 
     row = db.execute(statement).one_or_none()
     password = data.password.get_secret_value()
+    now = datetime.now(timezone.utc)
+    generic_failure = HTTPException(
+        status_code=401,
+        detail="Invalid username or password.",
+    )
 
     if row is None:
         verify_password(password, DUMMY_PASSWORD_HASH)
-
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid username or password.",
+        auth_service.record_unknown_user_attempt(
+            db, username=data.username, request=request
         )
+        db.commit()
+        raise generic_failure
 
     user, role_name = row
+    auth_service.clear_expired_lock(user, now)
+
+    if auth_service.is_locked(user, now):
+        # Same response and similar timing as a wrong password, so the
+        # endpoint does not reveal which accounts exist or are locked.
+        verify_password(password, DUMMY_PASSWORD_HASH)
+        auth_service.record_blocked_attempt(
+            db, user=user, reason="account_locked", request=request
+        )
+        db.commit()
+        raise generic_failure
+
     password_valid = verify_password(password, user.password_hash)
 
-    if not password_valid or not user.is_active:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid username or password.",
+    if not user.is_active:
+        auth_service.record_blocked_attempt(
+            db, user=user, reason="account_inactive", request=request
         )
+        db.commit()
+        raise generic_failure
+
+    if not password_valid:
+        auth_service.record_failed_password(
+            db, user=user, now=now, request=request
+        )
+        db.commit()
+        raise generic_failure
 
     raw_token = secrets.token_urlsafe(32)
     csrf_token = secrets.token_urlsafe(32)
-
-    now = datetime.now(timezone.utc)
     expires_at = now + timedelta(hours=SESSION_TTL_HOURS)
 
     db.add(
@@ -82,7 +109,14 @@ def login(
             token_hash=hash_session_token(raw_token),
             csrf_token=csrf_token,
             expires_at=expires_at,
+            last_seen_at=now,
+            client_type="web",
+            ip_address=audit.client_ip(request),
+            user_agent=(request.headers.get("user-agent") or "")[:255] or None,
         )
+    )
+    auth_service.record_successful_login(
+        db, user=user, role_name=role_name, now=now, request=request
     )
 
     try:
@@ -147,6 +181,14 @@ def logout(
 
     session_record = request.state.auth_session
     session_record.revoked_at = datetime.now(timezone.utc)
+    audit.record(
+        db,
+        action=audit.LOGOUT,
+        actor=_current_user,
+        entity_type="user",
+        entity_id=_current_user.id,
+        request=request,
+    )
 
     try:
         db.commit()

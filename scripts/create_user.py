@@ -10,6 +10,7 @@ from app.db.session import SessionLocal
 from app.modules.auth.security import hash_password
 
 
+
 ALLOWED_ROLES = {
     "Admin",
     "Receptionist",
