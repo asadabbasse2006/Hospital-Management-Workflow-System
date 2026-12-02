@@ -135,9 +135,16 @@ export default function AppointmentsPage() {
   }, []);
 
   useEffect(() => {
-    load();
-    fetchAll("/doctors?is_active=true").then(setDoctors).catch((e) => { if (!e.redirecting) setError(e.message); });
-  }, [load]);
+  load();
+
+  if (user.role !== ROLES.DOCTOR) {
+    fetchAll("/doctors?is_active=true")
+      .then(setDoctors)
+      .catch((e) => {
+        if (!e.redirecting) setError(e.message);
+      });
+  }
+}, [load, user.role]);
 
   const filtered = useMemo(() => {
     const q = filters.q.trim().toLowerCase();

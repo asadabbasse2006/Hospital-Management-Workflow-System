@@ -27,6 +27,14 @@ export const NAV = [
   { key: "appointments", label: "Appointments", icon: "bi-calendar2-check", to: "/appointments", roles: CLINICAL_FRONT_DESK, group: "Workspace" },
   { key: "users", label: "User Management", icon: "bi-people", to: "/users", roles: [ROLES.ADMIN], group: "Administration" },
   { key: "departments", label: "Departments", icon: "bi-diagram-3", to: "/departments", roles: [ROLES.ADMIN], group: "Administration" },
+    {
+  key: "consultations",
+  label: "Consultations",
+  icon: "bi-file-medical",
+  to: "/consultations",
+  roles: [ROLES.DOCTOR],
+  group: "Clinical",
+},
 ];
 
 export const ROUTE_ROLES = {
@@ -34,4 +42,5 @@ export const ROUTE_ROLES = {
   appointments: CLINICAL_FRONT_DESK,
   users: [ROLES.ADMIN],
   departments: [ROLES.ADMIN],
+  consultations: [ROLES.DOCTOR],
 };
