@@ -221,3 +221,109 @@ tbody tr:hover { background: #fafcff; }
   .toolbar .select { flex: 1 1 100%; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* Doctor consultations */
+
+.consultation-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.consultation-queue-item {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding: 14px;
+  text-align: left;
+  color: inherit;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.consultation-queue-item:hover,
+.consultation-queue-item.active {
+  border-color: var(--primary, #2563eb);
+  background: #f8fafc;
+}
+
+.consultation-queue-heading,
+.consultation-queue-meta,
+.consultation-header,
+.consultation-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.consultation-queue-heading {
+  flex-wrap: wrap;
+}
+
+.consultation-queue-meta {
+  color: var(--text-muted, #64748b);
+  font-size: 0.82rem;
+}
+
+.consultation-header {
+  padding: 20px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+}
+
+.consultation-header h2 {
+  margin: 0 0 6px;
+}
+
+.consultation-header p {
+  margin: 0;
+}
+
+.consultation-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  padding: 20px;
+}
+
+.consultation-fields textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.consultation-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--border, #e5e7eb);
+}
+
+.consultation-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .content .grid[style*="grid-template-columns"] {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .consultation-header,
+  .consultation-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .consultation-actions button {
+    width: 100%;
+    justify-content: center;
+  }
+}
