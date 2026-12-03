@@ -12,6 +12,7 @@ from app.modules.patients.schemas import (
     CreateVisitRequest,
     PatientRead,
     PatientUpdateRequest,
+    PatientVisitHistoryPage,
     PatientVisitResponse,
     RegisterPatientWithVisit,
     VisitQueueRead,
@@ -20,6 +21,7 @@ from app.modules.patients.schemas import (
 )
 from app.modules.patients.service import (
     create_visit_for_existing_patient,
+    get_patient_visit_history,
     get_visit_queue,
     register_patient_with_first_visit,
     search_patients,
@@ -100,6 +102,28 @@ def create_existing_patient_visit(
         actor_user_id=current_user.id,
     )
 
+
+
+
+@router.get(
+    "/{patient_business_id}/visits",
+    response_model=PatientVisitHistoryPage,
+)
+def read_patient_visit_history(
+    patient_business_id: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    current_user: UserPublic = Depends(get_current_user),
+):
+    return get_patient_visit_history(
+        db=db,
+        patient_business_id=patient_business_id,
+        role_name=current_user.role,
+        actor_user_id=current_user.id,
+        limit=limit,
+        offset=offset,
+    )
 
 @router.patch(
     "/{patient_business_id}",

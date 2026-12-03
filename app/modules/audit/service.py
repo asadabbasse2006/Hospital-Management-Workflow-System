@@ -37,6 +37,7 @@ USER_UNLOCKED = "user.unlocked"
 # Patient management
 PATIENT_CREATED = "patient.created"
 PATIENT_UPDATED = "patient.updated"
+PATIENT_VISITS_VIEWED = "patient.visits_viewed"
 
 # Visit management
 VISIT_CREATED = "visit.created"

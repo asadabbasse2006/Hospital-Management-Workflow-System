@@ -2,7 +2,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select, update, case
+from sqlalchemy import func, or_, select, update, case
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -28,7 +28,9 @@ from app.modules.patients.schemas import (
     VisitRead,
     PatientUpdateRequest,
     VisitQueueRead,
-    VisitStatusTransitionRequest
+    VisitStatusTransitionRequest,
+    PatientVisitHistoryItem,
+    PatientVisitHistoryPage,
 )
 
 from app.modules.patients.schemas import normalize_cnic, normalize_phone
@@ -577,3 +579,85 @@ def get_visit_queue(
         }
         for visit, patient in rows
     ]
+
+def get_patient_visit_history(
+    db: Session,
+    patient_business_id: str,
+    *,
+    role_name: str,
+    actor_user_id: int,
+    limit: int,
+    offset: int,
+):
+    """Paginated visit history for one patient, newest first.
+
+    Access policy (Batch 9): Admin/Receptionist see all of the patient's
+    visits; Doctor sees only visits assigned to themselves (filtered in
+    SQL); department roles are denied. Doctor scoping never reveals other
+    doctors' visits or their count — an empty page is returned instead of
+    a 404 because Doctors can already discover the patient via search.
+    """
+    if role_name not in ("Admin", "Receptionist", "Doctor"):
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have access to patient visit history.",
+        )
+
+    patient = db.scalar(
+        select(Patient).where(
+            Patient.patient_id == patient_business_id.strip().upper()
+        )
+    )
+    if patient is None:
+        raise HTTPException(status_code=404, detail="Patient not found.")
+
+    conditions = [Visit.patient_id == patient.id]
+    if role_name == "Doctor":
+        conditions.append(Visit.doctor_id == actor_user_id)
+
+    total = db.scalar(
+        select(func.count()).select_from(Visit).where(*conditions)
+    )
+
+    rows = db.execute(
+        select(Visit, User.full_name)
+        .join(User, User.id == Visit.doctor_id)
+        .where(*conditions)
+        .order_by(Visit.created_at.desc(), Visit.id.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+
+    actor = db.get(User, actor_user_id)
+    audit.record(
+        db,
+        action=audit.PATIENT_VISITS_VIEWED,
+        actor=actor,
+        entity_type="patient",
+        entity_id=patient.patient_id,
+        details={
+            "patient_id": patient.patient_id,
+            "limit": limit,
+            "offset": offset,
+            "returned": len(rows),
+        },
+    )
+
+    return PatientVisitHistoryPage(
+        items=[
+            PatientVisitHistoryItem(
+                visit_id=visit.visit_id,
+                status=visit.status,
+                priority=visit.priority,
+                doctor_id=visit.doctor_id,
+                doctor_name=doctor_name,
+                created_at=visit.created_at,
+                closed_at=visit.closed_at,
+            )
+            for visit, doctor_name in rows
+        ],
+        total=total or 0,
+        limit=limit,
+        offset=offset,
+    )
+

@@ -222,3 +222,27 @@ class VisitQueueRead(BaseModel):
     status: str
     priority: str
     created_at: datetime
+
+
+class PatientVisitHistoryItem(BaseModel):
+    """One historical visit for a patient — minimal history fields only.
+
+    Deliberately excludes patient CNIC/phone/address and internal FK ids.
+    """
+
+    visit_id: str
+    status: str
+    priority: str
+    doctor_id: int
+    doctor_name: str
+    created_at: datetime
+    closed_at: datetime | None
+
+
+class PatientVisitHistoryPage(BaseModel):
+    """Paginated envelope for GET /patients/{patient_business_id}/visits."""
+
+    items: list[PatientVisitHistoryItem]
+    total: int
+    limit: int
+    offset: int
