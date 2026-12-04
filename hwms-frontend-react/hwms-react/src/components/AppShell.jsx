@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { APP_NAME, APP_SUBTITLE, NAV } from "../config";
 import { useAuth } from "../auth/AuthContext";
 import { initials } from "../lib/format";
@@ -37,7 +37,7 @@ export default function AppShell({ title, subtitle, actions, children }) {
 
   return (
     <div className="app">
-      <aside className={`sidebar${open ? " open" : ""}`} aria-label="Sidebar">
+      <aside className={`sidebar no-print${open ? " open" : ""}`} aria-label="Sidebar">
         <div className="brand">
           <span className="brand-logo"><i className="bi bi-heart-pulse" aria-hidden="true" /></span>
           <div><strong>{APP_NAME}</strong><small>{APP_SUBTITLE}</small></div>
@@ -55,18 +55,23 @@ export default function AppShell({ title, subtitle, actions, children }) {
           ))}
         </nav>
         <div className="user-box">
-          <span className="avatar" aria-hidden="true">{initials(user.full_name || user.username)}</span>
-          <div className="user-text"><strong>{user.full_name || user.username}</strong><small>{user.role}</small></div>
+          <Link to="/profile" className="user-link" title="View profile">
+            <span className="avatar" aria-hidden="true">{initials(user.full_name || user.username)}</span>
+            <div className="user-text"><strong>{user.full_name || user.username}</strong><small>{user.role}</small></div>
+          </Link>
           <button type="button" className="icon-btn icon-btn-ghost" onClick={signOut} disabled={busy} title="Sign out" aria-label="Sign out"><i className="bi bi-box-arrow-right" /></button>
         </div>
       </aside>
-      {open && <div className="scrim" onClick={() => setOpen(false)} />}
+      {open && <div className="scrim no-print" onClick={() => setOpen(false)} />}
 
       <div className="main">
-        <header className="topbar">
+        <header className="topbar no-print">
           <button type="button" className="icon-btn menu-btn" onClick={() => setOpen((v) => !v)} aria-label="Open menu" aria-expanded={open}><i className="bi bi-list" /></button>
           <div className="topbar-title"><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>
-          {actions && <div className="topbar-actions">{actions}</div>}
+          <div className="topbar-right">
+            <span className="badge badge-role topbar-role">{user.role}</span>
+            {actions && <div className="topbar-actions">{actions}</div>}
+          </div>
         </header>
         <main className="content">{children}</main>
       </div>

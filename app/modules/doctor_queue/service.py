@@ -2,12 +2,15 @@
 from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
-
 from app.modules.doctor_queue.schemas import (
+    DoctorActiveVisitItem,
     DoctorQueueItem,
     DoctorQueueSummary,
 )
 from app.modules.patients.service import get_visit_queue
+from sqlalchemy import case, select
+
+from app.db.models import Patient, Visit
 
 
 def _waiting_minutes(created_at: datetime) -> int:
@@ -69,3 +72,40 @@ def get_doctor_queue_summary(
         emergency_waiting=emergency_count,
         normal_waiting=normal_count,
     )
+def get_doctor_active_visits(
+    db: Session,
+    doctor_user_id: int,
+) -> list[DoctorActiveVisitItem]:
+    """Return all non-completed visits assigned to the authenticated Doctor."""
+
+    statement = (
+        select(Visit, Patient)
+        .join(Patient, Patient.id == Visit.patient_id)
+        .where(
+            Visit.doctor_id == doctor_user_id,
+            Visit.status != "Completed",
+        )
+        .order_by(
+            case(
+                (Visit.priority == "Emergency", 0),
+                else_=1,
+            ),
+            Visit.created_at.asc(),
+        )
+    )
+
+    rows = db.execute(statement).all()
+
+    return [
+        DoctorActiveVisitItem(
+            id=visit.id,
+            visit_id=visit.visit_id,
+            patient_business_id=patient.patient_id,
+            patient_name=patient.patient_name,
+            doctor_id=visit.doctor_id,
+            status=visit.status,
+            priority=visit.priority,
+            created_at=visit.created_at,
+        )
+        for visit, patient in rows
+    ]

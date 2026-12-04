@@ -18,6 +18,17 @@ export const setUnauthorizedHandler = (fn) => { unauthorizedHandler = fn; };
 export const setCsrfToken = (token) => { csrfToken = token || null; };
 export const clearCsrfToken = () => { csrfToken = null; };
 
+export function buildQuery(params = {}) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") {
+      search.set(key, String(value));
+    }
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : "";
+}
+
 function describeError(data, status) {
   if (data && typeof data === "object") {
     if (Array.isArray(data.detail)) {

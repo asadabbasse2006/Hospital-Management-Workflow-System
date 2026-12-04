@@ -3,7 +3,19 @@ import { api, fetchAll } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import AppShell from "../components/AppShell";
 import { useToast } from "../components/Toast";
-import { Alert, ConfirmDialog, EmptyState, Field, IconButton, LoadingBlock, Modal, Pagination, Spinner, StatCard, StatusBadge } from "../components/ui";
+import {
+  Alert,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  IconButton,
+  LoadingBlock,
+  Modal,
+  Pagination,
+  Spinner,
+  StatCard,
+  StatusBadge,
+} from "../components/ui";
 import { ROLES } from "../config";
 import { formatDateTime, toLocalDateTimeInput } from "../lib/format";
 
@@ -36,7 +48,17 @@ function PatientPicker({ selected, onSelect }) {
   }
   return (
     <>
-      <div className="input-icon" style={{ flex: "none" }}><i className="bi bi-search" /><input id="a-patient" className="input" placeholder="Search patient by name, ID, CNIC or phone" value={q} onChange={(e) => change(e.target.value)} autoComplete="off" /></div>
+      <div className="input-icon" style={{ flex: "none" }}>
+        <i className="bi bi-search" />
+        <input
+          id="a-patient"
+          className="input"
+          placeholder="Search by Patient ID (PAT-...), 13-digit CNIC, or phone"
+          value={q}
+          onChange={(e) => change(e.target.value)}
+          autoComplete="off"
+        />
+      </div>
       {error && <span className="field-error">{error}</span>}
       {q.trim().length >= 2 && (
         <div className="picker">
@@ -55,7 +77,11 @@ function PatientPicker({ selected, onSelect }) {
 function AppointmentForm({ appointment, doctors, user, onClose, onSaved }) {
   const editing = Boolean(appointment);
   const isDoctor = user.role === ROLES.DOCTOR;
-  const [patient, setPatient] = useState(editing ? { id: appointment.patient_id, patient_id: appointment.patient_business_id, patient_name: appointment.patient_name } : null);
+  const [patient, setPatient] = useState(
+    editing
+      ? { id: appointment.patient_id, patient_id: appointment.patient_business_id, patient_name: appointment.patient_name }
+      : null,
+  );
   const [doctorId, setDoctorId] = useState(editing ? String(appointment.doctor_id) : isDoctor ? String(user.id) : "");
   const [when, setWhen] = useState(editing ? toLocalDateTimeInput(appointment.appointment_datetime) : "");
   const [status, setStatus] = useState("Pending");
@@ -67,14 +93,20 @@ function AppointmentForm({ appointment, doctors, user, onClose, onSaved }) {
     event.preventDefault();
     setError("");
     if (!Number(doctorId) || !when) return setError("Please complete all required fields.");
-    const payload = { doctor_id: Number(doctorId), appointment_datetime: new Date(when).toISOString(), notes: notes.trim() || null };
+    const parsedDate = new Date(when);
+    if (Number.isNaN(parsedDate.getTime())) return setError("Enter a valid date and time.");
+    if (parsedDate <= new Date()) return setError("Appointment date and time must be in the future.");
+    const payload = { doctor_id: Number(doctorId), appointment_datetime: parsedDate.toISOString(), notes: notes.trim() || null };
     setBusy(true);
     try {
       if (editing) {
         await api(`/appointments/${appointment.id}`, { method: "PATCH", body: payload });
       } else {
         if (!patient) throw new Error("Please select a patient.");
-        await api("/appointments", { method: "POST", body: { ...payload, patient_id: patient.id, status: isDoctor ? "Pending" : status } });
+        await api("/appointments", {
+          method: "POST",
+          body: { ...payload, patient_id: patient.id, status: isDoctor ? "Pending" : status },
+        });
       }
       await onSaved();
     } catch (e) {
@@ -84,28 +116,53 @@ function AppointmentForm({ appointment, doctors, user, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={editing ? "Edit appointment" : "New appointment"} size="lg" onClose={onClose} busy={busy}
-      footer={<>
-        <button type="button" className="btn btn-light" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="submit" form="appt-form" className="btn btn-primary" disabled={busy}>{busy && <Spinner small />} {editing ? "Save changes" : "Save appointment"}</button>
-      </>}>
+    <Modal
+      title={editing ? "Edit appointment" : "New appointment"}
+      size="lg"
+      onClose={onClose}
+      busy={busy}
+      footer={
+        <>
+          <button type="button" className="btn btn-light" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="submit" form="appt-form" className="btn btn-primary" disabled={busy}>
+            {busy && <Spinner small />} {editing ? "Save changes" : "Save appointment"}
+          </button>
+        </>
+      }
+    >
       <Alert>{error}</Alert>
       <form id="appt-form" onSubmit={submit} noValidate>
-        <Field label="Patient" htmlFor="a-patient"><PatientPicker selected={patient} onSelect={editing ? undefined : setPatient} /></Field>
+        <Field label="Patient" htmlFor="a-patient" required>
+          <PatientPicker selected={patient} onSelect={editing ? undefined : setPatient} />
+        </Field>
         <div className="form-grid">
-          <Field label="Doctor" htmlFor="a-doctor">
+          <Field label="Doctor" htmlFor="a-doctor" required>
             <select id="a-doctor" className="select" value={doctorId} disabled={isDoctor} onChange={(e) => setDoctorId(e.target.value)}>
               <option value="">Select doctor</option>
-              {doctors.map((d) => <option key={d.id} value={d.id}>{d.full_name || d.doctor_name || d.name || `Doctor #${d.id}`}</option>)}
+              {isDoctor && <option value={user.id}>{user.full_name}</option>}
+              {doctors.map((d) => (
+                <option key={d.user_id ?? d.id} value={d.user_id ?? d.id}>
+                  {d.full_name || d.doctor_name || d.name || `Doctor #${d.user_id ?? d.id}`}
+                </option>
+              ))}
             </select>
           </Field>
-          <Field label="Date and time" htmlFor="a-when"><input id="a-when" type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} /></Field>
+          <Field label="Date and time" htmlFor="a-when" required>
+            <input id="a-when" type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} />
+          </Field>
           {!editing && (
             <Field label="Status" htmlFor="a-status">
-              <select id="a-status" className="select" value={isDoctor ? "Pending" : status} disabled={isDoctor} onChange={(e) => setStatus(e.target.value)}><option>Pending</option><option>Booked</option></select>
+              <select id="a-status" className="select" value={isDoctor ? "Pending" : status} disabled={isDoctor} onChange={(e) => setStatus(e.target.value)}>
+                <option>Pending</option>
+                <option>Booked</option>
+              </select>
             </Field>
           )}
-          <div className="full"><Field label="Notes" htmlFor="a-notes"><textarea id="a-notes" className="textarea" placeholder="Optional appointment notes" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field></div>
+          <div className="full">
+            <Field label="Notes" htmlFor="a-notes">
+              <textarea id="a-notes" className="textarea" placeholder="Optional appointment notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </Field>
+          </div>
         </div>
       </form>
     </Modal>
@@ -122,7 +179,8 @@ export default function AppointmentsPage() {
   const [filters, setFilters] = useState({ q: "", status: "", date: "" });
   const [page, setPage] = useState(1);
   const [form, setForm] = useState({ open: false, appointment: null });
-  const [confirm, setConfirm] = useState(null); // {kind:'confirm'|'arrive', appointment}
+  const [detail, setDetail] = useState(null);
+  const [confirm, setConfirm] = useState(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState("");
   const [arrival, setArrival] = useState(null);
@@ -135,16 +193,13 @@ export default function AppointmentsPage() {
   }, []);
 
   useEffect(() => {
-  load();
-
-  if (user.role !== ROLES.DOCTOR) {
-    fetchAll("/doctors?is_active=true")
-      .then(setDoctors)
-      .catch((e) => {
-        if (!e.redirecting) setError(e.message);
-      });
-  }
-}, [load, user.role]);
+    load();
+    if (user.role !== ROLES.DOCTOR) {
+      fetchAll("/doctors?is_active=true")
+        .then(setDoctors)
+        .catch((e) => { if (!e.redirecting) setError(e.message); });
+    }
+  }, [load, user.role]);
 
   const filtered = useMemo(() => {
     const q = filters.q.trim().toLowerCase();
@@ -161,7 +216,8 @@ export default function AppointmentsPage() {
   const canArriveRole = [ROLES.ADMIN, ROLES.RECEPTIONIST].includes(user.role);
 
   async function runConfirm() {
-    setConfirmBusy(true); setConfirmError("");
+    setConfirmBusy(true);
+    setConfirmError("");
     try {
       const { kind, appointment } = confirm;
       if (kind === "confirm") {
@@ -178,11 +234,20 @@ export default function AppointmentsPage() {
   }
 
   return (
-    <AppShell title="Appointments" subtitle="Schedule and manage patient appointments"
-      actions={<>
-        <button type="button" className="btn btn-light" onClick={() => { setLoading(true); load(); }}><i className="bi bi-arrow-clockwise" /> <span>Refresh</span></button>
-        <button type="button" className="btn btn-primary" onClick={() => setForm({ open: true, appointment: null })}><i className="bi bi-plus-lg" /> New appointment</button>
-      </>}>
+    <AppShell
+      title="Appointments"
+      subtitle="Schedule and manage patient appointments"
+      actions={
+        <>
+          <button type="button" className="btn btn-light" onClick={() => { setLoading(true); load(); }}>
+            <i className="bi bi-arrow-clockwise" /> <span>Refresh</span>
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setForm({ open: true, appointment: null })}>
+            <i className="bi bi-plus-lg" /> New appointment
+          </button>
+        </>
+      }
+    >
       <Alert>{error}</Alert>
       <div className="grid grid-stats">
         <StatCard icon="bi-calendar3" label="Total loaded" value={filtered.length} />
@@ -193,9 +258,16 @@ export default function AppointmentsPage() {
 
       <section className="card">
         <div className="toolbar">
-          <div className="input-icon"><i className="bi bi-search" /><input className="input" placeholder="Search patient, phone or doctor" aria-label="Search appointments" value={filters.q} onChange={setFilter("q")} /></div>
+          <div className="input-icon">
+            <i className="bi bi-search" />
+            <input className="input" placeholder="Search patient, phone or doctor" aria-label="Search appointments" value={filters.q} onChange={setFilter("q")} />
+          </div>
           <select className="select" aria-label="Filter by status" value={filters.status} onChange={setFilter("status")}>
-            <option value="">All statuses</option><option>Pending</option><option>Booked</option><option>Arrived</option><option>Completed</option>
+            <option value="">All statuses</option>
+            <option>Pending</option>
+            <option>Booked</option>
+            <option>Arrived</option>
+            <option>Completed</option>
           </select>
           <input type="date" className="input" style={{ width: "auto", flex: "0 1 170px" }} aria-label="Filter by date" value={filters.date} onChange={setFilter("date")} />
           <button type="button" className="btn btn-light" onClick={() => { setFilters({ q: "", status: "", date: "" }); setPage(1); }}>Clear</button>
@@ -204,37 +276,93 @@ export default function AppointmentsPage() {
         {loading ? <LoadingBlock text="Loading appointments..." /> : rows.length === 0 ? (
           <EmptyState icon="bi-calendar2-x" title="No appointments found">Create an appointment or adjust the filters.</EmptyState>
         ) : (
-          <div className="table-wrap"><table>
-            <thead><tr><th>Appointment</th><th>Patient</th><th>Doctor</th><th>Date and time</th><th>Status</th><th>Actions</th></tr></thead>
-            <tbody>{rows.map((a) => (
-              <tr key={a.id}>
-                <td><span className="cell-strong">#{a.id}</span><span className="cell-sub">{a.patient_business_id}</span></td>
-                <td><span className="cell-strong">{a.patient_name}</span><span className="cell-sub">{a.patient_phone || "No phone"}</span></td>
-                <td className="cell-strong">{a.doctor_name}</td>
-                <td>{formatDateTime(a.appointment_datetime)}</td>
-                <td><StatusBadge value={a.status} /></td>
-                <td><div className="row-actions">
-                  {a.status !== "Completed" && <IconButton icon="bi-pencil" title="Edit" onClick={() => setForm({ open: true, appointment: a })} />}
-                  {a.status === "Pending" && user.role !== ROLES.DOCTOR && <IconButton icon="bi-check2-circle" title="Confirm booking" onClick={() => setConfirm({ kind: "confirm", appointment: a })} />}
-                  {["Pending", "Booked"].includes(a.status) && canArriveRole && <IconButton icon="bi-person-check" title="Register arrival" onClick={() => setConfirm({ kind: "arrive", appointment: a })} />}
-                </div></td>
-              </tr>))}</tbody>
-          </table></div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Appointment</th><th>Patient</th><th>Doctor</th><th>Date and time</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                {rows.map((a) => (
+                  <tr key={a.id}>
+                    <td><span className="cell-strong">#{a.id}</span><span className="cell-sub">{a.patient_business_id}</span></td>
+                    <td><span className="cell-strong">{a.patient_name}</span><span className="cell-sub">{a.patient_phone || "No phone"}</span></td>
+                    <td className="cell-strong">{a.doctor_name}</td>
+                    <td>{formatDateTime(a.appointment_datetime)}</td>
+                    <td><StatusBadge value={a.status} /></td>
+                    <td>
+                      <div className="row-actions">
+                        <IconButton icon="bi-eye" title="View details" onClick={() => setDetail(a)} />
+                        {a.status !== "Completed" && <IconButton icon="bi-pencil" title="Edit" onClick={() => setForm({ open: true, appointment: a })} />}
+                        {a.status === "Pending" && user.role !== ROLES.DOCTOR && <IconButton icon="bi-check2-circle" title="Confirm booking" onClick={() => setConfirm({ kind: "confirm", appointment: a })} />}
+                        {["Pending", "Booked"].includes(a.status) && canArriveRole && <IconButton icon="bi-person-check" title="Register arrival" onClick={() => setConfirm({ kind: "arrive", appointment: a })} />}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
         {!loading && <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} />}
       </section>
 
-      {form.open && <AppointmentForm appointment={form.appointment} doctors={doctors} user={user} onClose={() => setForm({ open: false, appointment: null })}
-        onSaved={async () => { setForm({ open: false, appointment: null }); await load(); toast.success("Appointment saved successfully."); }} />}
-      {confirm && <ConfirmDialog
-        title={confirm.kind === "confirm" ? "Confirm appointment?" : "Register arrival?"}
-        message={confirm.kind === "confirm" ? "Confirm this appointment booking?" : "Register patient arrival and create a linked visit?"}
-        confirmLabel={confirm.kind === "confirm" ? "Confirm booking" : "Register arrival"} busy={confirmBusy} error={confirmError}
-        onConfirm={runConfirm} onCancel={() => { setConfirm(null); setConfirmError(""); }} />}
+      {form.open && (
+        <AppointmentForm
+          appointment={form.appointment}
+          doctors={doctors}
+          user={user}
+          onClose={() => setForm({ open: false, appointment: null })}
+          onSaved={async () => {
+            setForm({ open: false, appointment: null });
+            await load();
+            toast.success("Appointment saved successfully.");
+          }}
+        />
+      )}
+
+      {detail && (
+        <Modal
+          title={`Appointment #${detail.id}`}
+          subtitle={formatDateTime(detail.appointment_datetime)}
+          onClose={() => setDetail(null)}
+          footer={<button type="button" className="btn btn-light" onClick={() => setDetail(null)}>Close</button>}
+        >
+          <dl className="detail-list">
+            <div><dt>Patient</dt><dd>{detail.patient_name} ({detail.patient_business_id})</dd></div>
+            <div><dt>Phone</dt><dd>{detail.patient_phone || "—"}</dd></div>
+            <div><dt>Doctor</dt><dd>{detail.doctor_name}</dd></div>
+            <div><dt>Status</dt><dd><StatusBadge value={detail.status} /></dd></div>
+            <div><dt>Scheduled For</dt><dd>{formatDateTime(detail.appointment_datetime)}</dd></div>
+            <div><dt>Created</dt><dd>{formatDateTime(detail.created_at)}</dd></div>
+          </dl>
+          <div className="subcard">
+            <strong style={{ display: "block", marginBottom: 4 }}>Notes</strong>
+            <span>{detail.notes || "No notes recorded."}</span>
+          </div>
+        </Modal>
+      )}
+
+      {confirm && (
+        <ConfirmDialog
+          title={confirm.kind === "confirm" ? "Confirm appointment?" : "Register arrival?"}
+          message={confirm.kind === "confirm" ? "Confirm this appointment booking?" : "Register patient arrival and create a linked visit?"}
+          confirmLabel={confirm.kind === "confirm" ? "Confirm booking" : "Register arrival"}
+          busy={confirmBusy}
+          error={confirmError}
+          onConfirm={runConfirm}
+          onCancel={() => { setConfirm(null); setConfirmError(""); }}
+        />
+      )}
       {arrival && (
-        <Modal title="Arrival registered" size="sm" onClose={() => setArrival(null)} footer={<button type="button" className="btn btn-primary" onClick={() => setArrival(null)}>Done</button>}>
+        <Modal
+          title="Arrival registered"
+          size="sm"
+          onClose={() => setArrival(null)}
+          footer={<button type="button" className="btn btn-primary" onClick={() => setArrival(null)}>Done</button>}
+        >
           <p>A linked visit was created.</p>
-          <dl className="detail-list"><div><dt>Visit ID</dt><dd>{arrival.visit_id}</dd></div><div><dt>Status</dt><dd>{arrival.status}</dd></div></dl>
+          <dl className="detail-list">
+            <div><dt>Visit ID</dt><dd>{arrival.visit_id}</dd></div>
+            <div><dt>Status</dt><dd>{arrival.status}</dd></div>
+          </dl>
         </Modal>
       )}
     </AppShell>

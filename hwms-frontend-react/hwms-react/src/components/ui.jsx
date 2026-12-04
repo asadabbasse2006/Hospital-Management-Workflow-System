@@ -19,34 +19,105 @@ export function LoadingBlock({ text = "Loading..." }) {
   return <div className="loading-block"><Spinner /> <span>{text}</span></div>;
 }
 
-export function EmptyState({ icon = "bi-inbox", title, children }) {
+export function EmptyState({ icon = "bi-inbox", title, children, action }) {
   return (
     <div className="empty-state">
       <i className={`bi ${icon}`} aria-hidden="true" />
       <h3>{title}</h3>
       {children && <p>{children}</p>}
+      {action && <div className="empty-action">{action}</div>}
     </div>
   );
 }
 
 const TONES = {
-  Active: "info", Booked: "info", Arrived: "info", "With Doctor": "info", "Lab Tests": "info", Pharmacy: "info", Printing: "info",
-  Completed: "success", Pending: "warning", Waiting: "warning",
-  Inactive: "neutral", Cancelled: "neutral", Emergency: "danger", Normal: "neutral",
+  // General & Staff
+  Active: "info",
+  Inactive: "neutral",
+  Draft: "neutral",
+  // Visits
+  Receptionist: "warning",
+  Visits: "warning",
+  "With Doctor": "info",
+  "Lab Tests": "warning",
+  Pharmacy: "info",
+  Printing: "info",
+  Completed: "success",
+  // Priorities
+  Emergency: "danger",
+  Normal: "neutral",
+  // Appointments
+  Pending: "warning",
+  Booked: "info",
+  Arrived: "success",
+  // Laboratory
+  Ordered: "warning",
+  "Specimen Collected": "info",
+  "Pending Verification": "warning",
+  "Reverification Requested": "danger",
+  Finalized: "success",
+  "Correction Requested": "danger",
+  Requested: "warning",
+  Rejected: "danger",
+  Cancelled: "neutral",
+  // Pharmacy
+  Issued: "info",
+  "Partially Dispensed": "warning",
+  "Partially Received": "warning",
+  Received: "success",
+  "Low Stock": "danger",
+  "Near Expiry": "warning",
+  // Billing
+  Unpaid: "danger",
+  "Partially Paid": "warning",
+  Paid: "success",
+  // Audit
+  success: "success",
+  failure: "danger",
+  denied: "warning",
+  Waiting: "warning",
 };
+
 export function StatusBadge({ value, tone }) {
+  if (!value) return <span className="badge badge-neutral">—</span>;
   return <span className={`badge badge-${tone || TONES[value] || "neutral"}`}>{value}</span>;
 }
 
-export function StatCard({ icon, label, value, hint }) {
+export function StatCard({ icon, label, value, hint, tone }) {
   return (
-    <div className="stat-card card">
+    <div className={`stat-card card${tone ? ` stat-tone-${tone}` : ""}`}>
       <span className="stat-icon"><i className={`bi ${icon}`} aria-hidden="true" /></span>
-      <div>
+      <div className="stat-body">
         <span className="stat-label">{label}</span>
         <strong className="stat-value">{value}</strong>
         {hint && <small className="stat-hint">{hint}</small>}
       </div>
+    </div>
+  );
+}
+
+export function Tabs({ tabs, active, onChange }) {
+  return (
+    <div className="tabs" role="tablist">
+      {tabs.map((tab) => {
+        const isSelected = tab.key === active;
+        return (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            className={`tab-btn${isSelected ? " active" : ""}`}
+            onClick={() => onChange(tab.key)}
+          >
+            {tab.icon && <i className={`bi ${tab.icon}`} aria-hidden="true" />}
+            <span>{tab.label}</span>
+            {tab.badge !== undefined && tab.badge !== null && (
+              <span className="tab-count">{tab.badge}</span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -104,11 +175,15 @@ export function ConfirmDialog({ title, message, confirmLabel = "Confirm", busy, 
   );
 }
 
-export function Field({ label, htmlFor, hint, children }) {
+export function Field({ label, htmlFor, hint, error, required, children }) {
   return (
     <div className="field">
-      <label htmlFor={htmlFor}>{label}</label>
+      <label htmlFor={htmlFor}>
+        {label}
+        {required && <span className="req-star" aria-hidden="true"> *</span>}
+      </label>
       {children}
+      {error && <span className="field-error">{error}</span>}
       {hint && <small className="field-hint">{hint}</small>}
     </div>
   );
