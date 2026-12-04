@@ -53,16 +53,22 @@ app = FastAPI(
 # CORS: origins come from settings (CORS_ALLOWED_ORIGINS), not source code.
 from fastapi.middleware.cors import CORSMiddleware
 
+
+# CORS configuration
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://127.0.0.1:5173",   # npm run dev
-        "http://127.0.0.1:4173",   # npm run preview
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
     ],
-    allow_credentials=True,                      # needed for the session cookie
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept", "X-CSRF-Token"],  # X-CSRF-Token is required
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
+
 
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestContextMiddleware)
@@ -92,13 +98,14 @@ app.add_exception_handler(
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-FRONTEND_DIR = BASE_DIR / "frontend"
 
-app.mount(
-    "/frontend",
-    StaticFiles(directory=FRONTEND_DIR),
-    name="frontend"
+FRONTEND_DIR = (
+    BASE_DIR
+    / "hwms-frontend-react"
+    / "hwms-react"
 )
+
+DIST_DIR = FRONTEND_DIR / "dist"
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(audit_router, prefix="/api/v1")
@@ -129,18 +136,32 @@ def readiness():
     }
 
 
-# Serve built SPA frontend if available
-dist_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
-if os.path.isdir(dist_dir):
-    assets_dir = os.path.join(dist_dir, "assets")
-    if os.path.isdir(assets_dir):
-        app.mount("/assets", StaticFiles(directory=assets_dir), name="spa-assets")
+# Serve the built React SPA only when a production build exists.
+if DIST_DIR.is_dir():
+
+    assets_dir = DIST_DIR / "assets"
+
+    if assets_dir.is_dir():
+        app.mount(
+            "/assets",
+            StaticFiles(directory=assets_dir),
+            name="spa-assets",
+        )
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def serve_spa(full_path: str):
-        if full_path.startswith("api/") or full_path.startswith("health/"):
-            raise HTTPException(status_code=404, detail="Endpoint not found")
-        file_path = os.path.join(dist_dir, full_path)
-        if os.path.isfile(file_path):
-            return FileResponse(file_path)
-        return FileResponse(os.path.join(dist_dir, "index.html"))
+        if (
+            full_path.startswith("api/")
+            or full_path.startswith("health/")
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail="Endpoint not found",
+            )
+
+        requested_file = DIST_DIR / full_path
+
+        if requested_file.is_file():
+            return FileResponse(requested_file)
+
+        return FileResponse(DIST_DIR / "index.html")

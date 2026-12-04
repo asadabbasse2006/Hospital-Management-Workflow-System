@@ -12,6 +12,7 @@ from app.modules.auth.dependencies import (
 from app.modules.auth.schemas import UserPublic
 from app.modules.doctor_queue import service
 from app.modules.doctor_queue.schemas import (
+    DoctorActiveVisitItem,
     DoctorQueueItem,
     DoctorQueueSummary,
 )
@@ -53,6 +54,18 @@ def read_doctor_queue_summary(
     db: Session = Depends(get_db),
 ):
     return service.get_doctor_queue_summary(
+        db=db,
+        doctor_user_id=current_user.id,
+    )
+@router.get(
+    "/active-visits",
+    response_model=list[DoctorActiveVisitItem],
+)
+def read_doctor_active_visits(
+    current_user: DoctorUser,
+    db: Session = Depends(get_db),
+):
+    return service.get_doctor_active_visits(
         db=db,
         doctor_user_id=current_user.id,
     )
