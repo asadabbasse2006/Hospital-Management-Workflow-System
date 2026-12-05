@@ -92,20 +92,20 @@ export default function DepartmentsPage() {
       </div>
       <section className="card">
         <div className="toolbar">
-          <div className="input-icon"><i className="bi bi-search" /><input className="input" placeholder="Search departments" aria-label="Search departments" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
+          <div className="input-icon"><i className="bi bi-search" aria-hidden="true" /><input className="input" placeholder="Search departments" aria-label="Search departments" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
           <IconButton icon="bi-arrow-clockwise" title="Refresh" onClick={load} />
         </div>
         {loading ? <LoadingBlock text="Loading departments..." /> : rows.length === 0 ? (
           <EmptyState icon="bi-diagram-3" title="No departments found">Add a department or change the search.</EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Actions</th></tr></thead>
+          <div className="table-wrap" role="region" aria-label="Departments" tabIndex={0}>
+            <table aria-label="Departments">
+              <thead><tr><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
               <tbody>
                 {rows.map((d) => (
                   <tr key={d.id}>
                     <td>#{d.id}</td>
-                    <td className="cell-strong">{d.name}</td>
+                    <th scope="row" className="cell-strong">{d.name}</th>
                     <td><StatusBadge value={d.is_active ? "Active" : "Inactive"} /></td>
                     <td><div className="row-actions">
                       <IconButton icon="bi-pencil" title="Edit department" onClick={() => setForm({ open: true, department: d })} />

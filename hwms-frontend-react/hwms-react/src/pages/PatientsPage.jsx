@@ -286,15 +286,15 @@ function DetailsModal({ patient, onClose }) {
           <p className="cell-sub">No visits recorded for this patient in your scope.</p>
         ) : (
           <>
-            <div className="table-wrap">
-              <table className="table-compact">
+            <div className="table-wrap" role="region" aria-label="Patient visit history" tabIndex={0}>
+              <table className="table-compact" aria-label="Patient visit history">
                 <thead>
-                  <tr><th>Visit ID</th><th>Doctor</th><th>Priority</th><th>Status</th><th>Created</th><th>Closed</th></tr>
+                  <tr><th scope="col">Visit ID</th><th scope="col">Doctor</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Closed</th></tr>
                 </thead>
                 <tbody>
                   {history.items.map((v) => (
                     <tr key={v.visit_id}>
-                      <td className="cell-strong">{v.visit_id}</td>
+                      <th scope="row" className="cell-strong">{v.visit_id}</th>
                       <td>{v.doctor_name}</td>
                       <td><StatusBadge value={v.priority} /></td>
                       <td><StatusBadge value={v.status} /></td>
@@ -384,7 +384,7 @@ export default function PatientsPage() {
         </div>
         <form className="toolbar" onSubmit={(e) => { e.preventDefault(); search(); }}>
           <div className="input-icon">
-            <i className="bi bi-search" />
+            <i className="bi bi-search" aria-hidden="true" />
             <input
               className="input"
               aria-label="Search patients"
@@ -400,13 +400,13 @@ export default function PatientsPage() {
         ) : results.length === 0 ? (
           <EmptyState icon="bi-person-x" title="No patients found">Check the Patient ID, CNIC, or phone number and try again.</EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Patient ID</th><th>Name</th><th>CNIC</th><th>Phone</th><th>Gender</th><th>Actions</th></tr></thead>
+          <div className="table-wrap" role="region" aria-label="Patient directory search results" tabIndex={0}>
+            <table aria-label="Patient directory search results">
+              <thead><tr><th scope="col">Patient ID</th><th scope="col">Name</th><th scope="col">CNIC</th><th scope="col">Phone</th><th scope="col">Gender</th><th scope="col">Actions</th></tr></thead>
               <tbody>
                 {results.map((p) => (
                   <tr key={p.id ?? p.patient_id}>
-                    <td className="cell-strong">{p.patient_id}</td>
+                    <th scope="row" className="cell-strong">{p.patient_id}</th>
                     <td>{p.patient_name}</td>
                     <td>{p.cnic || "—"}</td>
                     <td>{p.phone || "—"}</td>
@@ -437,15 +437,15 @@ export default function PatientsPage() {
         {queueLoading ? <LoadingBlock text="Loading queue..." /> : queue.length === 0 ? (
           <EmptyState icon="bi-people" title="The queue is empty">New visits will appear here.</EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Visit ID</th><th>Patient</th><th>Doctor</th><th>Priority</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+          <div className="table-wrap" role="region" aria-label="Patient visit queue" tabIndex={0}>
+            <table aria-label="Patient visit queue">
+              <thead><tr><th scope="col">Visit ID</th><th scope="col">Patient</th><th scope="col">Doctor</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
               <tbody>
                 {queue.map((v) => {
                   const targets = allowedVisitTransitions(v.status, user.role);
                   return (
                     <tr key={v.visit_id}>
-                      <td className="cell-strong">{v.visit_id}</td>
+                      <th scope="row" className="cell-strong">{v.visit_id}</th>
                       <td>
                         <span className="cell-strong">{v.patient_name}</span>
                         <span className="cell-sub">{v.patient_business_id}</span>

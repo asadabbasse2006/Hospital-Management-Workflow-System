@@ -22,23 +22,23 @@ export default function LabCorrectionsTable({ corrections, corrFilter, onCorrFil
           There are no report correction requests matching this filter.
         </EmptyState>
       ) : (
-        <div className="table-wrap">
-          <table>
+        <div className="table-wrap" role="region" aria-label="Laboratory report corrections" tabIndex={0}>
+          <table aria-label="Laboratory report corrections">
             <thead>
               <tr>
-                <th>Report #</th>
-                <th>Order #</th>
-                <th>Reason</th>
-                <th>Status</th>
-                <th>Requested</th>
-                <th>Resolution</th>
-                <th>Action</th>
+                <th scope="col">Report #</th>
+                <th scope="col">Order #</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Status</th>
+                <th scope="col">Requested</th>
+                <th scope="col">Resolution</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
               {corrections.map((c) => (
                 <tr key={c.correction_id}>
-                  <td className="cell-strong">{c.report_code}</td>
+                  <th scope="row" className="cell-strong">{c.report_code}</th>
                   <td>{c.order_code}</td>
                   <td>{c.reason}</td>
                   <td><StatusBadge value={c.status} /></td>

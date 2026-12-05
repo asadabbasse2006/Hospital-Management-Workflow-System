@@ -177,17 +177,17 @@ export default function AuditLogsPage() {
             Try clearing or broadening your filters.
           </EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
+          <div className="table-wrap" role="region" aria-label="Audit logs" tabIndex={0}>
+            <table aria-label="Audit logs">
               <thead>
                 <tr>
-                  <th>Time</th>
-                  <th>Actor</th>
-                  <th>Action</th>
-                  <th>Outcome</th>
-                  <th>Entity</th>
-                  <th>IP</th>
-                  <th>Details</th>
+                  <th scope="col">Time</th>
+                  <th scope="col">Actor</th>
+                  <th scope="col">Action</th>
+                  <th scope="col">Outcome</th>
+                  <th scope="col">Entity</th>
+                  <th scope="col">IP</th>
+                  <th scope="col">Details</th>
                 </tr>
               </thead>
               <tbody>

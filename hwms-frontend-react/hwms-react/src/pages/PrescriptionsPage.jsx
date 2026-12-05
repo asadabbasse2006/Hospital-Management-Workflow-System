@@ -330,24 +330,24 @@ function RxDetailModal({ prescriptionId, onClose, onChanged }) {
             {rx.items.length === 0 ? (
               <p className="cell-sub">No medicines added yet.</p>
             ) : (
-              <div className="table-wrap">
-                <table className="table-compact">
+              <div className="table-wrap" role="region" aria-label={`Prescribed medicines for ${rx.prescription_number}`} tabIndex={0}>
+                <table className="table-compact" aria-label={`Prescribed medicines for ${rx.prescription_number}`}>
                   <thead>
                     <tr>
-                      <th>Medicine ID</th>
-                      <th>Dosage / Route</th>
-                      <th>Frequency</th>
-                      <th>Duration</th>
-                      <th>Qty</th>
-                      <th>Dispensed</th>
-                      <th>Instructions</th>
-                      {isDraft && <th>Action</th>}
+                      <th scope="col">Medicine ID</th>
+                      <th scope="col">Dosage / Route</th>
+                      <th scope="col">Frequency</th>
+                      <th scope="col">Duration</th>
+                      <th scope="col">Qty</th>
+                      <th scope="col">Dispensed</th>
+                      <th scope="col">Instructions</th>
+                      {isDraft && <th scope="col">Action</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {rx.items.map((item) => (
                       <tr key={item.id}>
-                        <td className="cell-strong">#{item.medicine_id} <span className="cell-sub">{item.unit_of_measure}</span></td>
+                        <th scope="row" className="cell-strong">#{item.medicine_id} <span className="cell-sub">{item.unit_of_measure}</span></th>
                         <td>{item.dosage}{item.route ? ` (${item.route})` : ""}</td>
                         <td>{item.frequency}</td>
                         <td>{item.duration_days ? `${item.duration_days} days` : "—"}</td>
@@ -554,7 +554,7 @@ export default function PrescriptionsPage() {
       <section className="card">
         <div className="toolbar">
           <div className="input-icon">
-            <i className="bi bi-search" />
+            <i className="bi bi-search" aria-hidden="true" />
             <input
               className="input"
               placeholder="Search prescription # or consultation ID"
@@ -581,23 +581,23 @@ export default function PrescriptionsPage() {
             Create a draft prescription for a completed consultation or adjust filters.
           </EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
+          <div className="table-wrap" role="region" aria-label="Prescriptions" tabIndex={0}>
+            <table aria-label="Prescriptions">
               <thead>
                 <tr>
-                  <th>Prescription #</th>
-                  <th>Consultation</th>
-                  <th>Items</th>
-                  <th>Status</th>
-                  <th>Issued At</th>
-                  <th>Created</th>
-                  <th>Actions</th>
+                  <th scope="col">Prescription #</th>
+                  <th scope="col">Consultation</th>
+                  <th scope="col">Items</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Issued At</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((rx) => (
                   <tr key={rx.id}>
-                    <td className="cell-strong">{rx.prescription_number}</td>
+                    <th scope="row" className="cell-strong">{rx.prescription_number}</th>
                     <td>Consultation #{rx.consultation_id}</td>
                     <td>{rx.items.length}</td>
                     <td><StatusBadge value={rx.status} /></td>

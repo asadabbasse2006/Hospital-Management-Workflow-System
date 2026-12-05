@@ -311,9 +311,9 @@ export function Pagination({ page, pageSize, total, onPage }) {
     <div className="table-footer">
       <span>{total === 0 ? "No records" : `Showing ${start}–${end} of ${total}`}</span>
       <div className="pager">
-        <button type="button" className="btn btn-light btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)}><i className="bi bi-chevron-left" /> Previous</button>
-        <span>Page {page} of {pages}</span>
-        <button type="button" className="btn btn-light btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next <i className="bi bi-chevron-right" /></button>
+        <button type="button" className="btn btn-light btn-sm" disabled={page <= 1} onClick={() => onPage(page - 1)}><i className="bi bi-chevron-left" aria-hidden="true" /> Previous</button>
+        <span role="status" aria-current="page">Page {page} of {pages}</span>
+        <button type="button" className="btn btn-light btn-sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next <i className="bi bi-chevron-right" aria-hidden="true" /></button>
       </div>
     </div>
   );

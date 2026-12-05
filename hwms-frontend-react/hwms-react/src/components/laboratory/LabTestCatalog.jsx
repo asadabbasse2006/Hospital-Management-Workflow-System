@@ -9,25 +9,25 @@ export default function LabTestCatalog({ tests, onEdit }) {
           Add laboratory tests so doctors can order them.
         </EmptyState>
       ) : (
-        <div className="table-wrap">
-          <table>
+        <div className="table-wrap" role="region" aria-label="Laboratory test catalog" tabIndex={0}>
+          <table aria-label="Laboratory test catalog">
             <thead>
               <tr>
-                <th>Code</th>
-                <th>Test Name</th>
-                <th>Category</th>
-                <th>Specimen</th>
-                <th>Dept ID</th>
-                <th>Fee</th>
-                <th>TAT</th>
-                <th>Status</th>
-                <th>Action</th>
+                <th scope="col">Code</th>
+                <th scope="col">Test Name</th>
+                <th scope="col">Category</th>
+                <th scope="col">Specimen</th>
+                <th scope="col">Dept ID</th>
+                <th scope="col">Fee</th>
+                <th scope="col">TAT</th>
+                <th scope="col">Status</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
               {tests.map((t) => (
                 <tr key={t.id}>
-                  <td className="cell-strong">{t.code}</td>
+                  <th scope="row" className="cell-strong">{t.code}</th>
                   <td>{t.name}</td>
                   <td>{t.category || "—"}</td>
                   <td>{t.specimen_type}</td>

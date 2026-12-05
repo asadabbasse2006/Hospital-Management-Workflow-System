@@ -832,13 +832,13 @@ export default function PharmacyPage() {
                     Visits routed to Pharmacy will appear here.
                   </EmptyState>
                 ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead><tr><th>Visit ID</th><th>Patient</th><th>Priority</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+                  <div className="table-wrap" role="region" aria-label="Visits waiting at Pharmacy" tabIndex={0}>
+                    <table aria-label="Visits waiting at Pharmacy">
+                      <thead><tr><th scope="col">Visit ID</th><th scope="col">Patient</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
                       <tbody>
                         {queue.map((v) => (
                           <tr key={v.visit_id}>
-                            <td className="cell-strong">{v.visit_id}</td>
+                            <th scope="row" className="cell-strong">{v.visit_id}</th>
                             <td><span className="cell-strong">{v.patient_name}</span><span className="cell-sub">{v.patient_business_id}</span></td>
                             <td><StatusBadge value={v.priority} /></td>
                             <td><StatusBadge value={v.status} /></td>
@@ -877,13 +877,13 @@ export default function PharmacyPage() {
                     Use &ldquo;Dispense Prescription&rdquo; to dispense an issued prescription.
                   </EmptyState>
                 ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead><tr><th>Dispensing #</th><th>Prescription ID</th><th>Items</th><th>Dispensed At</th><th>Notes</th><th>Actions</th></tr></thead>
+                  <div className="table-wrap" role="region" aria-label="Pharmacy dispensing history" tabIndex={0}>
+                    <table aria-label="Pharmacy dispensing history">
+                      <thead><tr><th scope="col">Dispensing #</th><th scope="col">Prescription ID</th><th scope="col">Items</th><th scope="col">Dispensed At</th><th scope="col">Notes</th><th scope="col">Actions</th></tr></thead>
                       <tbody>
                         {dispensings.map((d) => (
                           <tr key={d.id}>
-                            <td className="cell-strong">{d.dispensing_number}</td>
+                            <th scope="row" className="cell-strong">{d.dispensing_number}</th>
                             <td>#{d.prescription_id}</td>
                             <td>{d.items.length}</td>
                             <td>{formatDateTime(d.dispensed_at)}</td>
@@ -913,13 +913,13 @@ export default function PharmacyPage() {
                 {filteredBalances.length === 0 ? (
                   <EmptyState icon="bi-box-seam" title="No stock balances match filter" />
                 ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead><tr><th>Code</th><th>Medicine</th><th>Usable</th><th>Near Expiry</th><th>Expired</th><th>Reorder Level</th><th>Batches</th><th>Alert</th></tr></thead>
+                  <div className="table-wrap" role="region" aria-label="Medicine stock balances" tabIndex={0}>
+                    <table aria-label="Medicine stock balances">
+                      <thead><tr><th scope="col">Code</th><th scope="col">Medicine</th><th scope="col">Usable</th><th scope="col">Near Expiry</th><th scope="col">Expired</th><th scope="col">Reorder Level</th><th scope="col">Batches</th><th scope="col">Alert</th></tr></thead>
                       <tbody>
                         {filteredBalances.map((b) => (
                           <tr key={b.medicine_id}>
-                            <td className="cell-strong">{b.medicine_code}</td>
+                            <th scope="row" className="cell-strong">{b.medicine_code}</th>
                             <td><span className="cell-strong">{b.generic_name}</span><span className="cell-sub">{b.brand_name || ""} {b.strength || ""} · {b.unit_of_measure}</span></td>
                             <td className="cell-strong">{formatDecimal(b.usable_stock)}</td>
                             <td>{formatDecimal(b.near_expiry_stock)}</td>
@@ -954,13 +954,13 @@ export default function PharmacyPage() {
                 {batches.length === 0 ? (
                   <EmptyState icon="bi-layers" title="No stock batches found" />
                 ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead><tr><th>Batch #</th><th>Medicine</th><th>Expiry</th><th>Received</th><th>Available</th><th>Cost</th><th>Actions</th></tr></thead>
+                  <div className="table-wrap" role="region" aria-label="Medicine stock batches" tabIndex={0}>
+                    <table aria-label="Medicine stock batches">
+                      <thead><tr><th scope="col">Batch #</th><th scope="col">Medicine</th><th scope="col">Expiry</th><th scope="col">Received</th><th scope="col">Available</th><th scope="col">Cost</th><th scope="col">Actions</th></tr></thead>
                       <tbody>
                         {batches.map((b) => (
                           <tr key={b.id}>
-                            <td className="cell-strong">{b.batch_number}</td>
+                            <th scope="row" className="cell-strong">{b.batch_number}</th>
                             <td>{medLabel(b.medicine_id)}</td>
                             <td>{formatDate(b.expiry_date)}</td>
                             <td>{formatDecimal(b.received_quantity)}</td>
@@ -1008,15 +1008,15 @@ export default function PharmacyPage() {
                           )}
                         </div>
                       </div>
-                      <div className="table-wrap">
-                        <table className="table-compact">
-                          <thead><tr><th>Medicine</th><th>Ordered</th><th>Received</th><th>Unit Cost</th><th>Action</th></tr></thead>
+                      <div className="table-wrap" role="region" aria-label={`Items for purchase order ${po.order_number}`} tabIndex={0}>
+                        <table className="table-compact" aria-label={`Items for purchase order ${po.order_number}`}>
+                          <thead><tr><th scope="col">Medicine</th><th scope="col">Ordered</th><th scope="col">Received</th><th scope="col">Unit Cost</th><th scope="col">Action</th></tr></thead>
                           <tbody>
                             {po.items.map((item) => {
                               const canReceive = ["Ordered", "Partially Received"].includes(po.status) && Number(item.quantity_received) < Number(item.quantity_ordered);
                               return (
                                 <tr key={item.id}>
-                                  <td className="cell-strong">{medLabel(item.medicine_id)}</td>
+                                  <th scope="row" className="cell-strong">{medLabel(item.medicine_id)}</th>
                                   <td>{formatDecimal(item.quantity_ordered)}</td>
                                   <td>{formatDecimal(item.quantity_received)}</td>
                                   <td>{formatCurrency(item.unit_cost)}</td>
@@ -1052,13 +1052,13 @@ export default function PharmacyPage() {
                 {medicines.length === 0 ? (
                   <EmptyState icon="bi-journal-medical" title="No medicines defined" />
                 ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead><tr><th>ID / Code</th><th>Name</th><th>Category</th><th>Form / UoM</th><th>Price</th><th>Reorder</th><th>Status</th><th>Action</th></tr></thead>
+                  <div className="table-wrap" role="region" aria-label="Pharmacy medicines catalog" tabIndex={0}>
+                    <table aria-label="Pharmacy medicines catalog">
+                      <thead><tr><th scope="col">ID / Code</th><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Form / UoM</th><th scope="col">Price</th><th scope="col">Reorder</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
                       <tbody>
                         {medicines.map((m) => (
                           <tr key={m.id}>
-                            <td><span className="cell-strong">{m.medicine_code}</span><span className="cell-sub">ID #{m.id}</span></td>
+                            <th scope="row"><span className="cell-strong">{m.medicine_code}</span><span className="cell-sub">ID #{m.id}</span></th>
                             <td><span className="cell-strong">{m.generic_name}</span><span className="cell-sub">{m.brand_name || "Generic"} {m.strength || ""}</span></td>
                             <td>{catById.get(m.category_id)?.name || `#${m.category_id}`}</td>
                             <td>{m.dosage_form} · {m.unit_of_measure}</td>
@@ -1081,13 +1081,13 @@ export default function PharmacyPage() {
                     <i className="bi bi-plus-lg" /> Add Category
                   </button>
                 </div>
-                <div className="table-wrap">
-                  <table className="table-compact">
-                    <thead><tr><th>Name</th><th>Description</th><th>Status</th><th>Action</th></tr></thead>
+                <div className="table-wrap" role="region" aria-label="Medicine categories" tabIndex={0}>
+                  <table className="table-compact" aria-label="Medicine categories">
+                    <thead><tr><th scope="col">Name</th><th scope="col">Description</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
                     <tbody>
                       {categories.map((c) => (
                         <tr key={c.id}>
-                          <td className="cell-strong">{c.name}</td>
+                          <th scope="row" className="cell-strong">{c.name}</th>
                           <td>{c.description || "—"}</td>
                           <td><StatusBadge value={c.is_active ? "Active" : "Inactive"} /></td>
                           <td><IconButton icon="bi-pencil" title="Edit category" onClick={() => setCatModal({ open: true, cat: c })} /></td>
@@ -1111,13 +1111,13 @@ export default function PharmacyPage() {
               {suppliers.length === 0 ? (
                 <EmptyState icon="bi-truck" title="No suppliers found" />
               ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th><th>Status</th><th>Action</th></tr></thead>
+                <div className="table-wrap" role="region" aria-label="Pharmacy suppliers" tabIndex={0}>
+                  <table aria-label="Pharmacy suppliers">
+                    <thead><tr><th scope="col">Name</th><th scope="col">Contact</th><th scope="col">Phone</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
                     <tbody>
                       {suppliers.map((s) => (
                         <tr key={s.id}>
-                          <td className="cell-strong">{s.name}</td>
+                          <th scope="row" className="cell-strong">{s.name}</th>
                           <td>{s.contact_person || "—"}</td>
                           <td>{s.phone || "—"}</td>
                           <td>{s.email || "—"}</td>
@@ -1153,13 +1153,13 @@ export default function PharmacyPage() {
           onClose={() => setDispenseDetail(null)}
           footer={<button type="button" className="btn btn-light" onClick={() => setDispenseDetail(null)}>Close</button>}
         >
-          <div className="table-wrap">
-            <table className="table-compact">
-              <thead><tr><th>Prescription Item #</th><th>Stock Batch #</th><th>Quantity</th><th>Unit</th></tr></thead>
+          <div className="table-wrap" role="region" aria-label={`Dispensed items for ${dispenseDetail.dispensing_number}`} tabIndex={0}>
+            <table className="table-compact" aria-label={`Dispensed items for ${dispenseDetail.dispensing_number}`}>
+              <thead><tr><th scope="col">Prescription Item #</th><th scope="col">Stock Batch #</th><th scope="col">Quantity</th><th scope="col">Unit</th></tr></thead>
               <tbody>
                 {dispenseDetail.items.map((i) => (
                   <tr key={i.id}>
-                    <td className="cell-strong">#{i.prescription_item_id}</td>
+                    <th scope="row" className="cell-strong">#{i.prescription_item_id}</th>
                     <td>Batch #{i.stock_batch_id}</td>
                     <td className="cell-strong">{formatDecimal(i.quantity)}</td>
                     <td>{i.unit_of_measure}</td>

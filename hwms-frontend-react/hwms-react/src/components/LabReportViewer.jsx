@@ -66,17 +66,17 @@ export default function LabReportViewer({
             {results.length === 0 && emptyResultsMessage ? (
               <p className="cell-sub">{emptyResultsMessage}</p>
             ) : (
-              <div className="table-wrap">
-                <table className="table-compact">
+              <div className="table-wrap" role="region" aria-label={`Laboratory results for ${item.test_code}`} tabIndex={0}>
+                <table className="table-compact" aria-label={`Laboratory results for ${item.test_code}`}>
                   <thead>
                     <tr>
-                      <th>Analyte</th>
-                      <th>{resultHeader}</th>
-                      <th>Unit</th>
-                      <th>Reference Range</th>
-                      <th>Flag</th>
-                      {showNotes && <th>Notes</th>}
-                      {canEdit && <th className="no-print">Correct</th>}
+                      <th scope="col">Analyte</th>
+                      <th scope="col">{resultHeader}</th>
+                      <th scope="col">Unit</th>
+                      <th scope="col">Reference Range</th>
+                      <th scope="col">Flag</th>
+                      {showNotes && <th scope="col">Notes</th>}
+                      {canEdit && <th scope="col" className="no-print">Correct</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -84,7 +84,7 @@ export default function LabReportViewer({
                       const edit = edits[r.id];
                       return (
                         <tr key={r.id}>
-                          <td className="cell-strong">{r.analyte_name} <span className="cell-sub">{r.analyte_code}</span></td>
+                          <th scope="row" className="cell-strong">{r.analyte_name} <span className="cell-sub">{r.analyte_code}</span></th>
                           <td>
                             {edit ? (
                               <input

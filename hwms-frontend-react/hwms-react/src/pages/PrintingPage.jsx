@@ -95,10 +95,10 @@ function PrintVisitSlipModal({ visit, onClose, onCompleted }) {
         ) : history.length === 0 ? (
           <p className="cell-sub">No transition history available.</p>
         ) : (
-          <div className="table-wrap">
-            <table className="table-compact">
+          <div className="table-wrap" role="region" aria-label="Visit stage history" tabIndex={0}>
+            <table className="table-compact" aria-label="Visit stage history">
               <thead>
-                <tr><th>From</th><th>To</th><th>Staff</th><th>Reason</th><th>Time</th></tr>
+                <tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Staff</th><th scope="col">Reason</th><th scope="col">Time</th></tr>
               </thead>
               <tbody>
                 {history.map((h) => (
@@ -222,7 +222,7 @@ export default function PrintingPage() {
       <section className="card">
         <div className="toolbar">
           <div className="input-icon">
-            <i className="bi bi-search" />
+            <i className="bi bi-search" aria-hidden="true" />
             <input
               className="input"
               placeholder="Search visit ID, patient, or doctor"
@@ -240,23 +240,23 @@ export default function PrintingPage() {
             Visits routed to the Printing stage by a Doctor or Pharmacy Assistant will appear here.
           </EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
+          <div className="table-wrap" role="region" aria-label="Visits at Printing" tabIndex={0}>
+            <table aria-label="Visits at Printing">
               <thead>
                 <tr>
-                  <th>Visit ID</th>
-                  <th>Patient</th>
-                  <th>Doctor</th>
-                  <th>Priority</th>
-                  <th>Stage</th>
-                  <th>Created</th>
-                  <th>Actions</th>
+                  <th scope="col">Visit ID</th>
+                  <th scope="col">Patient</th>
+                  <th scope="col">Doctor</th>
+                  <th scope="col">Priority</th>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((v) => (
                   <tr key={v.visit_id}>
-                    <td className="cell-strong">{v.visit_id}</td>
+                    <th scope="row" className="cell-strong">{v.visit_id}</th>
                     <td>
                       <span className="cell-strong">{v.patient_name}</span>
                       <span className="cell-sub">{v.patient_business_id}</span>

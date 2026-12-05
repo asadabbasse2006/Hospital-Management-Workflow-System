@@ -119,7 +119,7 @@ function LabOrderModal({ visitId, catalog, existingOrder, onClose, onSaved }) {
       <form id="lab-order-form" onSubmit={submit} noValidate>
         <div className="toolbar">
           <div className="input-icon">
-            <i className="bi bi-search" />
+            <i className="bi bi-search" aria-hidden="true" />
             <input
               className="input"
               placeholder="Search tests by code, name, category, or specimen"
@@ -788,15 +788,15 @@ export default function ConsultationsPage() {
                   {labReports.length > 0 && (
                     <div className="subcard">
                       <h3 className="section-title" style={{ marginBottom: 8 }}>Finalized Reports</h3>
-                      <div className="table-wrap">
-                        <table className="table-compact">
+                      <div className="table-wrap" role="region" aria-label="Finalized laboratory reports for this visit" tabIndex={0}>
+                        <table className="table-compact" aria-label="Finalized laboratory reports for this visit">
                           <thead>
-                            <tr><th>Report #</th><th>Order #</th><th>Tests</th><th>Status</th><th>Finalized</th><th>Action</th></tr>
+                            <tr><th scope="col">Report #</th><th scope="col">Order #</th><th scope="col">Tests</th><th scope="col">Status</th><th scope="col">Finalized</th><th scope="col">Action</th></tr>
                           </thead>
                           <tbody>
                             {labReports.map((r) => (
                               <tr key={r.report_id}>
-                                <td className="cell-strong">{r.report_code}</td>
+                                <th scope="row" className="cell-strong">{r.report_code}</th>
                                 <td>{r.order_code}</td>
                                 <td>{r.test_count}</td>
                                 <td><StatusBadge value={r.status} /></td>
@@ -840,15 +840,15 @@ export default function ConsultationsPage() {
                           </div>
                         </div>
 
-                        <div className="table-wrap">
-                          <table className="table-compact">
+                        <div className="table-wrap" role="region" aria-label={`Laboratory tests for order ${order.order_code}`} tabIndex={0}>
+                          <table className="table-compact" aria-label={`Laboratory tests for order ${order.order_code}`}>
                             <thead>
-                              <tr><th>Code</th><th>Test</th><th>Specimen</th><th>Status</th><th>Sample</th><th>Action</th></tr>
+                              <tr><th scope="col">Code</th><th scope="col">Test</th><th scope="col">Specimen</th><th scope="col">Status</th><th scope="col">Sample</th><th scope="col">Action</th></tr>
                             </thead>
                             <tbody>
                               {order.items.map((item) => (
                                 <tr key={item.item_id}>
-                                  <td className="cell-strong">{item.test_code}</td>
+                                  <th scope="row" className="cell-strong">{item.test_code}</th>
                                   <td>{item.test_name}</td>
                                   <td>{item.specimen_type}</td>
                                   <td><StatusBadge value={item.status} /></td>
@@ -887,13 +887,13 @@ export default function ConsultationsPage() {
                     {patientHistory.length === 0 ? (
                       <p className="cell-sub">No prior visits recorded with you.</p>
                     ) : (
-                      <div className="table-wrap">
-                        <table className="table-compact">
-                          <thead><tr><th>Visit ID</th><th>Priority</th><th>Status</th><th>Created</th><th>Closed</th></tr></thead>
+                      <div className="table-wrap" role="region" aria-label="Patient's visits with you" tabIndex={0}>
+                        <table className="table-compact" aria-label="Patient's visits with you">
+                          <thead><tr><th scope="col">Visit ID</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Closed</th></tr></thead>
                           <tbody>
                             {patientHistory.map((h) => (
                               <tr key={h.visit_id}>
-                                <td className="cell-strong">{h.visit_id}</td>
+                                <th scope="row" className="cell-strong">{h.visit_id}</th>
                                 <td><StatusBadge value={h.priority} /></td>
                                 <td><StatusBadge value={h.status} /></td>
                                 <td>{formatDateTime(h.created_at)}</td>

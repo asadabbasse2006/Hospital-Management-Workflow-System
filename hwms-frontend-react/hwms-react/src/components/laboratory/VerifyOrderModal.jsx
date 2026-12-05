@@ -122,15 +122,15 @@ export default function VerifyOrderModal({ orderId, onClose, onChanged }) {
               </div>
 
               {item.results && item.results.length > 0 ? (
-                <div className="table-wrap">
-                  <table className="table-compact">
+                <div className="table-wrap" role="region" aria-label={`Laboratory results for ${item.test_code}`} tabIndex={0}>
+                  <table className="table-compact" aria-label={`Laboratory results for ${item.test_code}`}>
                     <thead>
-                      <tr><th>Analyte</th><th>Value</th><th>Unit</th><th>Reference Range</th><th>Flag</th><th>Notes</th></tr>
+                      <tr><th scope="col">Analyte</th><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Reference Range</th><th scope="col">Flag</th><th scope="col">Notes</th></tr>
                     </thead>
                     <tbody>
                       {item.results.map((r) => (
                         <tr key={r.id}>
-                          <td className="cell-strong">{r.analyte_name} <span className="cell-sub">{r.analyte_code}</span></td>
+                          <th scope="row" className="cell-strong">{r.analyte_name} <span className="cell-sub">{r.analyte_code}</span></th>
                           <td className="cell-strong">{r.result_value}</td>
                           <td>{r.unit || "—"}</td>
                           <td>{r.reference_range || "—"}</td>

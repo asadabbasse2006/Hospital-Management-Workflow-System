@@ -51,7 +51,7 @@ function PatientPicker({ selected, onSelect }) {
   return (
     <>
       <div className="input-icon" style={{ flex: "none" }}>
-        <i className="bi bi-search" />
+        <i className="bi bi-search" aria-hidden="true" />
         <input
           id="a-patient"
           className="input"
@@ -261,7 +261,7 @@ export default function AppointmentsPage() {
       <section className="card">
         <div className="toolbar">
           <div className="input-icon">
-            <i className="bi bi-search" />
+            <i className="bi bi-search" aria-hidden="true" />
             <input className="input" placeholder="Search patient, phone or doctor" aria-label="Search appointments" value={filters.q} onChange={setFilter("q")} />
           </div>
           <select className="select" aria-label="Filter by status" value={filters.status} onChange={setFilter("status")}>
@@ -278,13 +278,13 @@ export default function AppointmentsPage() {
         {loading ? <LoadingBlock text="Loading appointments..." /> : rows.length === 0 ? (
           <EmptyState icon="bi-calendar2-x" title="No appointments found">Create an appointment or adjust the filters.</EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Appointment</th><th>Patient</th><th>Doctor</th><th>Date and time</th><th>Status</th><th>Actions</th></tr></thead>
+          <div className="table-wrap" role="region" aria-label="Appointments" tabIndex={0}>
+            <table aria-label="Appointments">
+              <thead><tr><th scope="col">Appointment</th><th scope="col">Patient</th><th scope="col">Doctor</th><th scope="col">Date and time</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
               <tbody>
                 {rows.map((a) => (
                   <tr key={a.id}>
-                    <td><span className="cell-strong">#{a.id}</span><span className="cell-sub">{a.patient_business_id}</span></td>
+                    <th scope="row"><span className="cell-strong">#{a.id}</span><span className="cell-sub">{a.patient_business_id}</span></th>
                     <td><span className="cell-strong">{a.patient_name}</span><span className="cell-sub">{a.patient_phone || "No phone"}</span></td>
                     <td className="cell-strong">{a.doctor_name}</td>
                     <td>{formatDateTime(a.appointment_datetime)}</td>

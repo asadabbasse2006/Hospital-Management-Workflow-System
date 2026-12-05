@@ -229,4 +229,33 @@ describe("Pagination", () => {
     await userEvent.click(screen.getByRole("button", { name: /previous/i }));
     expect(onPage).toHaveBeenCalledWith(2);
   });
+
+  it("exposes the current page via aria-current on a single status region", () => {
+    render(<Pagination {...base} />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Page 1 of 3");
+    expect(status).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+  });
+
+  it("announces the updated page and total when the page changes", () => {
+    const { rerender } = render(<Pagination {...base} page={1} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Page 1 of 3");
+    rerender(<Pagination {...base} page={2} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Page 2 of 3");
+    rerender(<Pagination {...base} page={3} total={30} pageSize={10} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Page 3 of 3");
+  });
+
+  it("keeps Previous disabled on page 1 and Next enabled until the last page", () => {
+    render(<Pagination {...base} page={1} />);
+    expect(screen.getByRole("button", { name: /previous/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /next/i })).toBeEnabled();
+  });
+
+  it("keeps Next disabled on the last page and Previous enabled", () => {
+    render(<Pagination {...base} page={3} />);
+    expect(screen.getByRole("button", { name: /next/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /previous/i })).toBeEnabled();
+  });
 });

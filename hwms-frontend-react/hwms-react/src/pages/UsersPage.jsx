@@ -167,7 +167,7 @@ export default function UsersPage() {
 
       <section className="card">
         <div className="toolbar">
-          <div className="input-icon"><i className="bi bi-search" /><input className="input" placeholder="Search name or username" aria-label="Search users" value={filters.q} onChange={setFilter("q")} /></div>
+          <div className="input-icon"><i className="bi bi-search" aria-hidden="true" /><input className="input" placeholder="Search name or username" aria-label="Search users" value={filters.q} onChange={setFilter("q")} /></div>
           <select className="select" aria-label="Filter by role" value={filters.role} onChange={setFilter("role")}><option value="">All roles</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
           <select className="select" aria-label="Filter by status" value={filters.status} onChange={setFilter("status")}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
           <select className="select" aria-label="Filter by department" value={filters.dept} onChange={setFilter("dept")}><option value="">All departments</option><option value="none">No department</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
@@ -177,13 +177,13 @@ export default function UsersPage() {
         {loading ? <LoadingBlock text="Loading users..." /> : pageRows.length === 0 ? (
           <EmptyState icon="bi-people" title="No users found">Try changing the search or filters.</EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Staff member</th><th>Role</th><th>Department</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead>
+          <div className="table-wrap" role="region" aria-label="Users" tabIndex={0}>
+            <table aria-label="Users">
+              <thead><tr><th scope="col">Staff member</th><th scope="col">Role</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
               <tbody>
                 {pageRows.map((u) => (
                   <tr key={u.id}>
-                    <td><div className="person"><span className="avatar">{initials(u.full_name || u.username)}</span><div><span className="cell-strong">{u.full_name}</span><span className="cell-sub">@{u.username}</span></div></div></td>
+                    <th scope="row"><div className="person"><span className="avatar">{initials(u.full_name || u.username)}</span><div><span className="cell-strong">{u.full_name}</span><span className="cell-sub">@{u.username}</span></div></div></th>
                     <td><span className="badge badge-role">{u.role}</span></td>
                     <td>{deptName(u.department_id)}</td>
                     <td><StatusBadge value={u.is_active ? "Active" : "Inactive"} /></td>

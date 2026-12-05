@@ -15,13 +15,13 @@ export default function LabVisitsTable({ labVisits, onReturn }) {
           Visits sent to Lab Tests by a doctor will appear here.
         </EmptyState>
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Visit ID</th><th>Patient</th><th>Priority</th><th>Status</th><th>Created</th><th>Action</th></tr></thead>
+        <div className="table-wrap" role="region" aria-label="Visits in Lab Tests Stage" tabIndex={0}>
+          <table aria-label="Visits in Lab Tests Stage">
+            <thead><tr><th scope="col">Visit ID</th><th scope="col">Patient</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Action</th></tr></thead>
             <tbody>
               {labVisits.map((v) => (
                 <tr key={v.visit_id}>
-                  <td className="cell-strong">{v.visit_id}</td>
+                  <th scope="row" className="cell-strong">{v.visit_id}</th>
                   <td><span className="cell-strong">{v.patient_name}</span><span className="cell-sub">{v.patient_business_id}</span></td>
                   <td><StatusBadge value={v.priority} /></td>
                   <td><StatusBadge value={v.status} /></td>

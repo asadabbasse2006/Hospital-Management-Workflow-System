@@ -15,23 +15,23 @@ export default function LabVerificationQueue({ verificationOrders, onReview }) {
           Orders with submitted results will appear here.
         </EmptyState>
       ) : (
-        <div className="table-wrap">
-          <table>
+        <div className="table-wrap" role="region" aria-label="Orders pending laboratory verification" tabIndex={0}>
+          <table aria-label="Orders pending laboratory verification">
             <thead>
               <tr>
-                <th>Order #</th>
-                <th>Visit</th>
-                <th>Patient</th>
-                <th>Progress</th>
-                <th>Ready</th>
-                <th>Created</th>
-                <th>Action</th>
+                <th scope="col">Order #</th>
+                <th scope="col">Visit</th>
+                <th scope="col">Patient</th>
+                <th scope="col">Progress</th>
+                <th scope="col">Ready</th>
+                <th scope="col">Created</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
               {verificationOrders.map((o) => (
                 <tr key={o.order_id}>
-                  <td className="cell-strong">{o.order_code}</td>
+                  <th scope="row" className="cell-strong">{o.order_code}</th>
                   <td>{o.visit_id}</td>
                   <td>
                     <span className="cell-strong">{o.patient_name}</span>

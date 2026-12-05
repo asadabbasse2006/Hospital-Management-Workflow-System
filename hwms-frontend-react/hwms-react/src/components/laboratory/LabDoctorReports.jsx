@@ -32,13 +32,13 @@ export default function LabDoctorReports({ doctorVisits, selectedDocVisitId, onV
             {docReports.length === 0 ? (
               <p className="cell-sub">No finalized laboratory reports for this visit yet.</p>
             ) : (
-              <div className="table-wrap">
-                <table className="table-compact">
-                  <thead><tr><th>Report #</th><th>Order #</th><th>Tests</th><th>Status</th><th>Finalized</th><th>Action</th></tr></thead>
+              <div className="table-wrap" role="region" aria-label="Finalized laboratory reports" tabIndex={0}>
+                <table className="table-compact" aria-label="Finalized laboratory reports">
+                  <thead><tr><th scope="col">Report #</th><th scope="col">Order #</th><th scope="col">Tests</th><th scope="col">Status</th><th scope="col">Finalized</th><th scope="col">Action</th></tr></thead>
                   <tbody>
                     {docReports.map((r) => (
                       <tr key={r.report_id}>
-                        <td className="cell-strong">{r.report_code}</td>
+                        <th scope="row" className="cell-strong">{r.report_code}</th>
                         <td>{r.order_code}</td>
                         <td>{r.test_count}</td>
                         <td><StatusBadge value={r.status} /></td>
@@ -71,13 +71,13 @@ export default function LabDoctorReports({ doctorVisits, selectedDocVisitId, onV
                       </button>
                     )}
                   </div>
-                  <div className="table-wrap">
-                    <table className="table-compact">
-                      <thead><tr><th>Code</th><th>Test</th><th>Status</th><th>Sample</th></tr></thead>
+                  <div className="table-wrap" role="region" aria-label={`Laboratory tests for order ${o.order_code}`} tabIndex={0}>
+                    <table className="table-compact" aria-label={`Laboratory tests for order ${o.order_code}`}>
+                      <thead><tr><th scope="col">Code</th><th scope="col">Test</th><th scope="col">Status</th><th scope="col">Sample</th></tr></thead>
                       <tbody>
                         {o.items.map((item) => (
                           <tr key={item.item_id}>
-                            <td className="cell-strong">{item.test_code}</td>
+                            <th scope="row" className="cell-strong">{item.test_code}</th>
                             <td>{item.test_name}</td>
                             <td><StatusBadge value={item.status} /></td>
                             <td>{item.sample_code || "—"}</td>

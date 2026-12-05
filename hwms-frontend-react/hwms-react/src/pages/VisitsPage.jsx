@@ -170,7 +170,7 @@ export default function VisitsPage() {
       <section className="card">
         <div className="toolbar">
           <div className="input-icon">
-            <i className="bi bi-search" />
+            <i className="bi bi-search" aria-hidden="true" />
             <input
               className="input"
               placeholder="Search visit ID, patient, or doctor"
@@ -218,17 +218,17 @@ export default function VisitsPage() {
             No visits match your current stage or filter criteria.
           </EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
+          <div className="table-wrap" role="region" aria-label="Visits" tabIndex={0}>
+            <table aria-label="Visits">
               <thead>
                 <tr>
-                  <th>Visit ID</th>
-                  <th>Patient</th>
-                  <th>Doctor</th>
-                  <th>Priority</th>
-                  <th>Stage</th>
-                  <th>Created</th>
-                  <th>Actions</th>
+                  <th scope="col">Visit ID</th>
+                  <th scope="col">Patient</th>
+                  <th scope="col">Doctor</th>
+                  <th scope="col">Priority</th>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -236,7 +236,7 @@ export default function VisitsPage() {
                   const targets = allowedVisitTransitions(v.status, user.role);
                   return (
                     <tr key={v.visit_id}>
-                      <td className="cell-strong">{v.visit_id}</td>
+                      <th scope="row" className="cell-strong">{v.visit_id}</th>
                       <td>
                         <span className="cell-strong">{v.patient_name}</span>
                         <span className="cell-sub">{v.patient_business_id}</span>

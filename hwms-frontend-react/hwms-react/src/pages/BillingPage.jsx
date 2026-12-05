@@ -363,15 +363,15 @@ function InvoiceDetailModal({ invoiceNumber, onClose, onPaid }) {
 
           <div>
             <h3 className="section-title" style={{ marginBottom: 8 }}>Line Items</h3>
-            <div className="table-wrap">
-              <table className="table-compact">
+            <div className="table-wrap" role="region" aria-label="Invoice line items" tabIndex={0}>
+              <table className="table-compact" aria-label="Invoice line items">
                 <thead>
-                  <tr><th>Description</th><th>Qty</th><th>Unit Price</th><th>Line Total</th></tr>
+                  <tr><th scope="col">Description</th><th scope="col">Qty</th><th scope="col">Unit Price</th><th scope="col">Line Total</th></tr>
                 </thead>
                 <tbody>
                   {invoice.items.map((item) => (
                     <tr key={item.id}>
-                      <td>{item.description}</td>
+                      <th scope="row">{item.description}</th>
                       <td>{formatDecimal(item.quantity, 2)}</td>
                       <td>{formatCurrency(item.unit_price)}</td>
                       <td className="cell-strong">{formatCurrency(item.line_total)}</td>
@@ -387,10 +387,10 @@ function InvoiceDetailModal({ invoiceNumber, onClose, onPaid }) {
             {invoice.payments.length === 0 ? (
               <p className="cell-sub">No payments recorded yet.</p>
             ) : (
-              <div className="table-wrap">
-                <table className="table-compact">
+              <div className="table-wrap" role="region" aria-label="Invoice payment history" tabIndex={0}>
+                <table className="table-compact" aria-label="Invoice payment history">
                   <thead>
-                    <tr><th>Date</th><th>Method</th><th>Reference</th><th>Amount</th><th>Notes</th></tr>
+                    <tr><th scope="col">Date</th><th scope="col">Method</th><th scope="col">Reference</th><th scope="col">Amount</th><th scope="col">Notes</th></tr>
                   </thead>
                   <tbody>
                     {invoice.payments.map((p) => (
@@ -526,7 +526,7 @@ export default function BillingPage() {
       <section className="card">
         <div className="toolbar">
           <div className="input-icon">
-            <i className="bi bi-search" />
+            <i className="bi bi-search" aria-hidden="true" />
             <input
               className="input"
               placeholder="Search invoice #, visit ID, or patient"
@@ -553,18 +553,18 @@ export default function BillingPage() {
             Create an invoice for a visit or adjust your filters.
           </EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
+          <div className="table-wrap" role="region" aria-label="Invoices" tabIndex={0}>
+            <table aria-label="Invoices">
               <thead>
                 <tr>
-                  <th>Invoice #</th>
-                  <th>Visit / Patient</th>
-                  <th>Total</th>
-                  <th>Paid</th>
-                  <th>Outstanding</th>
-                  <th>Status</th>
-                  <th>Created</th>
-                  <th>Actions</th>
+                  <th scope="col">Invoice #</th>
+                  <th scope="col">Visit / Patient</th>
+                  <th scope="col">Total</th>
+                  <th scope="col">Paid</th>
+                  <th scope="col">Outstanding</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -572,7 +572,7 @@ export default function BillingPage() {
                   const visit = visitByPk.get(inv.visit_id);
                   return (
                     <tr key={inv.id}>
-                      <td className="cell-strong">{inv.invoice_number}</td>
+                      <th scope="row" className="cell-strong">{inv.invoice_number}</th>
                       <td>
                         <span className="cell-strong">{visit?.patient_name || `Patient #${inv.patient_id}`}</span>
                         <span className="cell-sub">{visit ? `${visit.visit_id} · ${visit.patient_business_id}` : `Visit #${inv.visit_id}`}</span>

@@ -138,7 +138,7 @@ export default function DoctorsPage() {
       <section className="card">
         <div className="toolbar">
           <div className="input-icon">
-            <i className="bi bi-search" />
+            <i className="bi bi-search" aria-hidden="true" />
             <input
               className="input"
               placeholder="Search doctor name, username, or department"
@@ -166,22 +166,22 @@ export default function DoctorsPage() {
             Create staff accounts with the Doctor role in User Management, or adjust your filters.
           </EmptyState>
         ) : (
-          <div className="table-wrap">
-            <table>
+          <div className="table-wrap" role="region" aria-label="Doctors" tabIndex={0}>
+            <table aria-label="Doctors">
               <thead>
                 <tr>
-                  <th>Doctor</th>
-                  <th>Department</th>
-                  <th>Consultation Fee</th>
-                  <th>Status</th>
-                  <th>Created</th>
-                  <th>Actions</th>
+                  <th scope="col">Doctor</th>
+                  <th scope="col">Department</th>
+                  <th scope="col">Consultation Fee</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {pageRows.map((d) => (
                   <tr key={d.id}>
-                    <td>
+                    <th scope="row">
                       <div className="person">
                         <span className="avatar">{initials(d.full_name || d.username)}</span>
                         <div>
@@ -189,7 +189,7 @@ export default function DoctorsPage() {
                           <span className="cell-sub">@{d.username} · User #{d.user_id}</span>
                         </div>
                       </div>
-                    </td>
+                    </th>
                     <td>{d.department || "Unassigned"}</td>
                     <td className="cell-strong">{formatCurrency(d.consultation_fee)}</td>
                     <td><StatusBadge value={d.is_active ? "Active" : "Inactive"} /></td>

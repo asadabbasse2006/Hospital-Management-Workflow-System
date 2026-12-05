@@ -238,22 +238,22 @@ function DoctorActiveVisits() {
           You currently have no non-completed visits assigned to you.
         </EmptyState>
       ) : (
-        <div className="table-wrap">
-          <table>
+        <div className="table-wrap" role="region" aria-label="Assigned visits" tabIndex={0}>
+          <table aria-label="Assigned visits">
             <thead>
               <tr>
-                <th>Visit ID</th>
-                <th>Patient</th>
-                <th>Patient ID</th>
-                <th>Current Stage</th>
-                <th>Priority</th>
-                <th>Created</th>
+                <th scope="col">Visit ID</th>
+                <th scope="col">Patient</th>
+                <th scope="col">Patient ID</th>
+                <th scope="col">Current Stage</th>
+                <th scope="col">Priority</th>
+                <th scope="col">Created</th>
               </tr>
             </thead>
             <tbody>
               {visits.map((visit) => (
                 <tr key={visit.id}>
-                  <td className="cell-strong">{visit.visit_id}</td>
+                  <th scope="row" className="cell-strong">{visit.visit_id}</th>
                   <td>{visit.patient_name}</td>
                   <td>{visit.patient_business_id}</td>
                   <td><StatusBadge value={visit.status} /></td>

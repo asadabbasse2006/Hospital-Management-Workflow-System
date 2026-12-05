@@ -53,19 +53,19 @@ export default function LabWorkQueue({
           Items matching the selected status will appear here.
         </EmptyState>
       ) : (
-        <div className="table-wrap">
-          <table>
+        <div className="table-wrap" role="region" aria-label="Laboratory work queue" tabIndex={0}>
+          <table aria-label="Laboratory work queue">
             <thead>
               <tr>
-                {isLabAssistant && <th>Select</th>}
-                <th>Order / Visit</th>
-                <th>Patient</th>
-                <th>Test</th>
-                <th>Specimen</th>
-                <th>Sample</th>
-                <th>Status</th>
-                <th>Ordered</th>
-                <th>Action</th>
+                {isLabAssistant && <th scope="col">Select</th>}
+                <th scope="col">Order / Visit</th>
+                <th scope="col">Patient</th>
+                <th scope="col">Test</th>
+                <th scope="col">Specimen</th>
+                <th scope="col">Sample</th>
+                <th scope="col">Status</th>
+                <th scope="col">Ordered</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -88,10 +88,10 @@ export default function LabWorkQueue({
                         ) : "—"}
                       </td>
                     )}
-                    <td>
+                    <th scope="row">
                       <span className="cell-strong">{item.order_code}</span>
                       <span className="cell-sub">{item.visit_id}</span>
-                    </td>
+                    </th>
                     <td>
                       <span className="cell-strong">{item.patient_name}</span>
                       <span className="cell-sub">{item.patient_id}</span>
