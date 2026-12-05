@@ -15,6 +15,7 @@ import {
   Spinner,
   StatCard,
   StatusBadge,
+  TabPanel,
   Tabs,
 } from "../components/ui";
 import { formatCurrency, formatDateTime, formatWaitingTime } from "../lib/format";
@@ -684,6 +685,7 @@ export default function ConsultationsPage() {
                 <Tabs
                   active={workspaceTab}
                   onChange={setWorkspaceTab}
+                  idPrefix="consult-ws"
                   tabs={[
                     { key: "clinical", label: "Clinical Notes", icon: "bi-journal-medical" },
                     { key: "lab", label: "Lab Orders & Reports", icon: "bi-eyedropper", badge: labOrders.length },
@@ -693,6 +695,7 @@ export default function ConsultationsPage() {
               </div>
 
               {workspaceTab === "clinical" && (
+                <TabPanel prefix="consult-ws" tabKey="clinical">
                 consultation ? (
                   <>
                     {consultation.status === "Completed" ? (
@@ -760,9 +763,11 @@ export default function ConsultationsPage() {
                     No consultation draft has been started for this visit yet.
                   </EmptyState>
                 )
+                </TabPanel>
               )}
 
               {workspaceTab === "lab" && (
+                <TabPanel prefix="consult-ws" tabKey="lab">
                 <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                   <div className="card-head" style={{ marginBottom: 0 }}>
                     <div>
@@ -862,9 +867,11 @@ export default function ConsultationsPage() {
                     ))
                   )}
                 </div>
+                </TabPanel>
               )}
 
               {workspaceTab === "patient" && (
+                <TabPanel prefix="consult-ws" tabKey="patient">
                 <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                   <dl className="detail-list">
                     <div><dt>Patient Name</dt><dd>{selectedVisit.patient_name}</dd></div>
@@ -899,6 +906,7 @@ export default function ConsultationsPage() {
                     )}
                   </div>
                 </div>
+                </TabPanel>
               )}
             </>
           )}

@@ -15,7 +15,7 @@ import ReportAndCorrectionModal from "../components/laboratory/ReportAndCorrecti
 import ResultEntryModal from "../components/laboratory/ResultEntryModal";
 import VerifyOrderModal from "../components/laboratory/VerifyOrderModal";
 import { useToast } from "../components/Toast";
-import { Alert, ConfirmDialog, LoadingBlock, StatCard, Tabs } from "../components/ui";
+import { Alert, ConfirmDialog, LoadingBlock, StatCard, TabPanel, Tabs } from "../components/ui";
 import { ROLES } from "../config";
 
 export default function LaboratoryPage() {
@@ -243,12 +243,12 @@ export default function LaboratoryPage() {
         )}
       </div>
 
-      <Tabs active={tab} onChange={setTab} tabs={tabs} />
+      <Tabs active={tab} onChange={setTab} tabs={tabs} idPrefix="lab" />
 
       {loading ? (
         <LoadingBlock text="Loading laboratory workspace..." />
       ) : (
-        <>
+        <TabPanel prefix="lab" tabKey={tab}>
           {tab === "queue" && (isLabAssistant || isPathologist) && (
             <LabWorkQueue
               queueItems={queueItems}
@@ -300,7 +300,7 @@ export default function LaboratoryPage() {
           {tab === "catalog" && (isLabAssistant || isAdmin) && (
             <LabTestCatalog tests={tests} onEdit={(t) => setTestModal({ open: true, test: t })} />
           )}
-        </>
+        </TabPanel>
       )}
 
       {collectModalOpen && (

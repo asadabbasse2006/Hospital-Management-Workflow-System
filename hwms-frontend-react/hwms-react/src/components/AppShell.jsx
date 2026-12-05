@@ -37,6 +37,7 @@ export default function AppShell({ title, subtitle, actions, children }) {
 
   return (
     <div className="app">
+      <a href="#content" className="skip-link">Skip to main content</a>
       <aside className={`sidebar no-print${open ? " open" : ""}`} aria-label="Sidebar">
         <div className="brand">
           <span className="brand-logo"><i className="bi bi-heart-pulse" aria-hidden="true" /></span>
@@ -73,7 +74,7 @@ export default function AppShell({ title, subtitle, actions, children }) {
             {actions && <div className="topbar-actions">{actions}</div>}
           </div>
         </header>
-        <main className="content">{children}</main>
+        <main className="content" id="content">{children}</main>
       </div>
     </div>
   );

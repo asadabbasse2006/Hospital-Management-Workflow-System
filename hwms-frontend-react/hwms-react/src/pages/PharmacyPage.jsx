@@ -14,6 +14,7 @@ import {
   Spinner,
   StatCard,
   StatusBadge,
+  TabPanel,
   Tabs,
 } from "../components/ui";
 import { ROLES } from "../config";
@@ -803,6 +804,7 @@ export default function PharmacyPage() {
       <Tabs
         active={tab}
         onChange={setTab}
+        idPrefix="pharmacy"
         tabs={[
           { key: "dispensing", label: "Queue & Dispensing", icon: "bi-capsule", badge: queue.length },
           { key: "stock", label: "Stock & Batches", icon: "bi-box-seam", badge: balances.length },
@@ -815,7 +817,7 @@ export default function PharmacyPage() {
       {loading ? (
         <LoadingBlock text="Loading pharmacy workspace..." />
       ) : (
-        <>
+        <TabPanel prefix="pharmacy" tabKey={tab}>
           {tab === "dispensing" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
               <section className="card">
@@ -1129,7 +1131,7 @@ export default function PharmacyPage() {
               )}
             </section>
           )}
-        </>
+        </TabPanel>
       )}
 
       {dispenseOpen && (

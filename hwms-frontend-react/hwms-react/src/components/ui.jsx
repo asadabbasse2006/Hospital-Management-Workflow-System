@@ -1,4 +1,24 @@
-import { useEffect, useRef } from "react";
+import { cloneElement, isValidElement, useEffect, useId, useReducer, useRef } from "react";
+
+// Registry of mounted tab panels, keyed by Tabs idPrefix -> Set<tabKey>.
+// Lets Tabs emit aria-controls only for panels that actually exist.
+const panelRegistry = new Map();
+const panelSubs = new Set();
+function emitPanels() { panelSubs.forEach((fn) => fn()); }
+function registerPanel(prefix, key) {
+  let set = panelRegistry.get(prefix);
+  if (!set) { set = new Set(); panelRegistry.set(prefix, set); }
+  if (!set.has(key)) { set.add(key); emitPanels(); }
+}
+function unregisterPanel(prefix, key) {
+  const set = panelRegistry.get(prefix);
+  if (set && set.delete(key)) {
+    if (!set.size) panelRegistry.delete(prefix);
+    emitPanels();
+  }
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Alert({ type = "danger", children, onClose }) {
   if (!children) return null;
@@ -96,19 +116,68 @@ export function StatCard({ icon, label, value, hint, tone }) {
   );
 }
 
-export function Tabs({ tabs, active, onChange }) {
+// Wraps a tab panel; pair with <Tabs idPrefix="..."> so IDs line up.
+// Only render the active tab's panel (conditional rendering is expected).
+export function TabPanel({ prefix, tabKey, children, className }) {
+  useEffect(() => {
+    registerPanel(prefix, tabKey);
+    return () => unregisterPanel(prefix, tabKey);
+  }, [prefix, tabKey]);
+  return (
+    <div
+      role="tabpanel"
+      id={`${prefix}-panel-${tabKey}`}
+      aria-labelledby={`${prefix}-tab-${tabKey}`}
+      tabIndex={0}
+      className={className}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function Tabs({ tabs, active, onChange, idPrefix }) {
+  const baseId = useId();
+  const prefix = idPrefix || baseId;
+  const btnRefs = useRef([]);
+  const [, bumpPanels] = useReducer((x) => x + 1, 0);
+  useEffect(() => {
+    panelSubs.add(bumpPanels);
+    return () => panelSubs.delete(bumpPanels);
+  }, []);
+
+  function onTabKeyDown(event, index) {
+    const last = tabs.length - 1;
+    let next = null;
+    if (event.key === "ArrowRight") next = index === last ? 0 : index + 1;
+    else if (event.key === "ArrowLeft") next = index === 0 ? last : index - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = last;
+    if (next === null) return;
+    event.preventDefault();
+    const tab = tabs[next];
+    if (tab.disabled) return;
+    onChange(tab.key);
+    btnRefs.current[next]?.focus();
+  }
+
   return (
     <div className="tabs" role="tablist">
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const isSelected = tab.key === active;
         return (
           <button
             key={tab.key}
             type="button"
             role="tab"
+            id={`${prefix}-tab-${tab.key}`}
             aria-selected={isSelected}
+            aria-controls={idPrefix && panelRegistry.get(prefix)?.has(tab.key) ? `${prefix}-panel-${tab.key}` : undefined}
+            tabIndex={isSelected ? 0 : -1}
             className={`tab-btn${isSelected ? " active" : ""}`}
             onClick={() => onChange(tab.key)}
+            onKeyDown={(e) => onTabKeyDown(e, index)}
+            ref={(el) => { btnRefs.current[index] = el; }}
           >
             {tab.icon && <i className={`bi ${tab.icon}`} aria-hidden="true" />}
             <span>{tab.label}</span>
@@ -125,20 +194,44 @@ export function Tabs({ tabs, active, onChange }) {
 export function Modal({ title, subtitle, onClose, busy = false, children, footer, size = "md" }) {
   const ref = useRef(null);
   useEffect(() => {
-    const onKey = (event) => { if (event.key === "Escape" && !busy) onClose(); };
+    const previous = document.activeElement;
+    const onKey = (event) => {
+      if (event.key === "Escape") { if (!busy) onClose(); return; }
+      if (event.key !== "Tab") return;
+      const root = ref.current;
+      if (!root) return;
+      const items = Array.from(root.querySelectorAll(FOCUSABLE)).filter(
+        (el) => !el.closest("[hidden], [inert], [aria-hidden='true']"),
+      );
+      if (items.length === 0) {
+        event.preventDefault();
+        root.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !root.contains(active)) { event.preventDefault(); last.focus(); }
+      } else if (active === last || !root.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener("keydown", onKey);
     document.body.classList.add("no-scroll");
-    const first = ref.current?.querySelector("input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button.btn-primary");
-    first?.focus();
+    const first = ref.current?.querySelector(FOCUSABLE);
+    (first || ref.current)?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.classList.remove("no-scroll");
+      if (previous && previous.isConnected && typeof previous.focus === "function") previous.focus();
     };
   }, [busy, onClose]);
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <div className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+      <div className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
         <header className="modal-header">
           <div>
             <h2>{title}</h2>
@@ -176,15 +269,36 @@ export function ConfirmDialog({ title, message, confirmLabel = "Confirm", busy, 
 }
 
 export function Field({ label, htmlFor, hint, error, required, children }) {
+  const autoId = useId();
+  const inputId = htmlFor || (isValidElement(children) && children.props.id) || autoId;
+  const errorId = `${inputId}-error`;
+  const hintId = `${inputId}-hint`;
+  const describedBy = [
+    error ? errorId : null,
+    hint ? hintId : null,
+    isValidElement(children) ? children.props["aria-describedby"] : null,
+  ].filter(Boolean).join(" ") || undefined;
+
+  const control = isValidElement(children)
+    ? cloneElement(children, {
+        id: inputId,
+        // aria-required (not native `required`) preserves existing custom
+        // submit/validation behavior while exposing the state to AT.
+        "aria-required": required ? "true" : children.props["aria-required"],
+        "aria-invalid": error ? "true" : children.props["aria-invalid"],
+        "aria-describedby": describedBy,
+      })
+    : children;
+
   return (
     <div className="field">
-      <label htmlFor={htmlFor}>
+      <label htmlFor={inputId}>
         {label}
         {required && <span className="req-star" aria-hidden="true"> *</span>}
       </label>
-      {children}
-      {error && <span className="field-error">{error}</span>}
-      {hint && <small className="field-hint">{hint}</small>}
+      {control}
+      {error && <span className="field-error" id={errorId} role="alert">{error}</span>}
+      {hint && <small className="field-hint" id={hintId}>{hint}</small>}
     </div>
   );
 }
