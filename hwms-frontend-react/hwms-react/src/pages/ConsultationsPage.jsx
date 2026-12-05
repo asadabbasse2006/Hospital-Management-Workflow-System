@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fetchAll } from "../api/client";
 import AppShell from "../components/AppShell";
+import LabReportViewer from "../components/LabReportViewer";
 import { useToast } from "../components/Toast";
+import TransitionVisitModal from "../components/TransitionVisitModal";
 import {
   Alert,
   ConfirmDialog,
@@ -328,53 +330,21 @@ function LabReportModal({ reportId, onClose, onUpdated }) {
         <LoadingBlock text="Loading finalized laboratory report..." />
       ) : report && (
         <>
-          <dl className="detail-list">
-            <div><dt>Report Code</dt><dd>{report.report_code}</dd></div>
-            <div><dt>Status</dt><dd><StatusBadge value={report.status} /></dd></div>
-            <div><dt>Order Code</dt><dd>{report.order_code}</dd></div>
-            <div><dt>Finalized At</dt><dd>{formatDateTime(report.finalized_at)}</dd></div>
-          </dl>
-
-          {report.open_correction && (
-            <Alert type="warning">
-              Open correction request: &ldquo;{report.open_correction.reason}&rdquo; ({report.open_correction.status})
-            </Alert>
-          )}
-
-          {report.items.map((item) => (
-            <div key={item.item_id} className="subcard">
-              <div className="card-head" style={{ marginBottom: 8 }}>
-                <div>
-                  <strong>{item.test_code} — {item.test_name}</strong>
-                  <span className="cell-sub">Specimen: {item.specimen_type} {item.sample_code ? `· Sample: ${item.sample_code}` : ""}</span>
-                </div>
-                <StatusBadge value={item.status} />
-              </div>
-              {item.results && item.results.length > 0 ? (
-                <div className="table-wrap">
-                  <table className="table-compact">
-                    <thead>
-                      <tr><th>Analyte</th><th>Value</th><th>Unit</th><th>Reference Range</th><th>Flag</th><th>Notes</th></tr>
-                    </thead>
-                    <tbody>
-                      {item.results.map((r) => (
-                        <tr key={r.id}>
-                          <td className="cell-strong">{r.analyte_name} <span className="cell-sub">{r.analyte_code}</span></td>
-                          <td className="cell-strong">{r.result_value}</td>
-                          <td>{r.unit || "—"}</td>
-                          <td>{r.reference_range || "—"}</td>
-                          <td>{r.abnormal_flag === true ? <StatusBadge value="Abnormal" tone="danger" /> : r.abnormal_flag === false ? <StatusBadge value="Normal" tone="success" /> : "—"}</td>
-                          <td>{r.notes || "—"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="cell-sub">No analyte values available.</p>
-              )}
-            </div>
-          ))}
+          <LabReportViewer
+            report={report}
+            showOrderCode
+            showNotes
+            resultHeader="Value"
+            specimenInfo
+            emptyResultsMessage="No analyte values available."
+            banner={
+              report.open_correction && (
+                <Alert type="warning">
+                  Open correction request: &ldquo;{report.open_correction.reason}&rdquo; ({report.open_correction.status})
+                </Alert>
+              )
+            }
+          />
 
           <div className="subcard no-print">
             <h3 className="section-title" style={{ marginBottom: 8 }}>Comments ({report.comments.length})</h3>
@@ -458,9 +428,6 @@ export default function ConsultationsPage() {
   const [completeError, setCompleteError] = useState("");
 
   const [stageModal, setStageModal] = useState(null);
-  const [stageReason, setStageReason] = useState("");
-  const [stageBusy, setStageBusy] = useState(false);
-  const [stageError, setStageError] = useState("");
 
   const [labModal, setLabModal] = useState(null);
   const [cancelItem, setCancelItem] = useState(null);
@@ -599,35 +566,6 @@ export default function ConsultationsPage() {
       if (!e.redirecting) setCompleteError(e.message || "Unable to complete the consultation.");
     } finally {
       setCompleteBusy(false);
-    }
-  }
-
-  async function moveVisitStage(event) {
-    event.preventDefault();
-    if (!selectedVisit || !stageModal) return;
-    setStageBusy(true);
-    setStageError("");
-    try {
-      if (consultation?.status === "Draft") {
-        await api(`/consultations/visits/${encodeURIComponent(selectedVisit.visit_id)}`, {
-          method: "PATCH",
-          body: form,
-        });
-      }
-      await api(`/patients/visits/${encodeURIComponent(selectedVisit.visit_id)}/status`, {
-        method: "PATCH",
-        body: { status: stageModal, reason: stageReason.trim() || null },
-      });
-      toast.success(`Visit ${selectedVisit.visit_id} moved to ${stageModal}.`);
-      setStageModal(null);
-      setStageReason("");
-      setSelectedVisit(null);
-      setConsultation(null);
-      await loadQueue();
-    } catch (e) {
-      if (!e.redirecting) setStageError(e.message);
-    } finally {
-      setStageBusy(false);
     }
   }
 
@@ -796,7 +734,7 @@ export default function ConsultationsPage() {
                                 type="button"
                                 className="btn btn-light btn-sm"
                                 disabled={saving || completeBusy}
-                                onClick={() => { setStageReason(""); setStageError(""); setStageModal(target); }}
+                                onClick={() => setStageModal(target)}
                               >
                                 <i className="bi bi-arrow-right-circle" /> Send to {target}
                               </button>
@@ -980,36 +918,37 @@ export default function ConsultationsPage() {
         />
       )}
 
-      {stageModal && (
-        <Modal
+      {stageModal && selectedVisit && (
+        <TransitionVisitModal
+          visit={selectedVisit}
+          fixedTarget={stageModal}
           title={`Send Visit to ${stageModal}`}
-          subtitle={`Visit ${selectedVisit?.visit_id} · Saves current draft and moves visit stage.`}
-          size="sm"
+          subtitle={`Visit ${selectedVisit.visit_id} · Saves current draft and moves visit stage.`}
+          confirmLabel={`Send to ${stageModal}`}
+          reasonLabel="Handoff note (optional)"
+          reasonPlaceholder={`Optional instructions for ${stageModal}...`}
+          reasonRows={3}
           onClose={() => setStageModal(null)}
-          busy={stageBusy}
-          footer={
-            <>
-              <button type="button" className="btn btn-light" onClick={() => setStageModal(null)} disabled={stageBusy}>Cancel</button>
-              <button type="submit" form="doc-stage-form" className="btn btn-primary" disabled={stageBusy}>
-                {stageBusy && <Spinner small />} Send to {stageModal}
-              </button>
-            </>
-          }
-        >
-          <Alert>{stageError}</Alert>
-          <form id="doc-stage-form" onSubmit={moveVisitStage}>
-            <Field label="Handoff note (optional)" htmlFor="doc-stage-reason">
-              <textarea
-                id="doc-stage-reason"
-                className="textarea"
-                rows={3}
-                placeholder={`Optional instructions for ${stageModal}...`}
-                value={stageReason}
-                onChange={(e) => setStageReason(e.target.value)}
-              />
-            </Field>
-          </form>
-        </Modal>
+          onConfirm={async ({ status, reason }) => {
+            if (consultation?.status === "Draft") {
+              await api(`/consultations/visits/${encodeURIComponent(selectedVisit.visit_id)}`, {
+                method: "PATCH",
+                body: form,
+              });
+            }
+            await api(`/patients/visits/${encodeURIComponent(selectedVisit.visit_id)}/status`, {
+              method: "PATCH",
+              body: { status, reason },
+            });
+          }}
+          onSuccess={async ({ status }) => {
+            toast.success(`Visit ${selectedVisit.visit_id} moved to ${status}.`);
+            setStageModal(null);
+            setSelectedVisit(null);
+            setConsultation(null);
+            await loadQueue();
+          }}
+        />
       )}
 
       {labModal && selectedVisit && (

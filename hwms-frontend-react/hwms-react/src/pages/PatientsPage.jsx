@@ -3,6 +3,7 @@ import { api, fetchAll } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import AppShell from "../components/AppShell";
 import { useToast } from "../components/Toast";
+import TransitionVisitModal from "../components/TransitionVisitModal";
 import {
   Alert,
   EmptyState,
@@ -230,53 +231,6 @@ function VisitModal({ patient, doctors, onClose, onDone }) {
       <form id="visit-form" onSubmit={submit} noValidate>
         <Field label="Doctor" htmlFor="v-doc" required><DoctorSelect id="v-doc" doctors={doctors} value={doctorId} onChange={(e) => setDoctorId(e.target.value)} /></Field>
         <Field label="Priority" htmlFor="v-pri"><select id="v-pri" className="select" value={priority} onChange={(e) => setPriority(e.target.value)}><option>Normal</option><option>Emergency</option></select></Field>
-      </form>
-    </Modal>
-  );
-}
-
-function StatusModal({ visit, allowedTargets, onClose, onDone }) {
-  const [status, setStatus] = useState(allowedTargets[0] || "");
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    if (!status) return setError("No valid status transition is available for your role.");
-    setBusy(true);
-    setError("");
-    try {
-      await api(`/patients/visits/${encodeURIComponent(visit.visit_id)}/status`, {
-        method: "PATCH",
-        body: { status, reason: reason.trim() || null },
-      });
-      await onDone();
-    } catch (e) {
-      if (!e.redirecting) setError(e.message);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Update visit status"
-      subtitle={`Visit ${visit.visit_id} · Current: ${visit.status}`}
-      size="sm"
-      onClose={onClose}
-      busy={busy}
-      footer={<SubmitFooter formId="status-form" busy={busy} label="Update status" onClose={onClose} />}
-    >
-      <Alert>{error}</Alert>
-      <form id="status-form" onSubmit={submit} noValidate>
-        <Field label="Target status" htmlFor="s-status" required>
-          <select id="s-status" className="select" value={status} onChange={(e) => setStatus(e.target.value)}>
-            {allowedTargets.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </Field>
-        <Field label="Reason (optional)" htmlFor="s-reason">
-          <textarea id="s-reason" className="textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
       </form>
     </Modal>
   );
@@ -556,11 +510,18 @@ export default function PatientsPage() {
         />
       )}
       {modal?.type === "status" && (
-        <StatusModal
+        <TransitionVisitModal
           visit={modal.visit}
-          allowedTargets={modal.targets}
+          targets={modal.targets}
+          emptyMessage="No valid status transition is available for your role."
           onClose={() => setModal(null)}
-          onDone={async () => {
+          onConfirm={async ({ status, reason }) => {
+            await api(`/patients/visits/${encodeURIComponent(modal.visit.visit_id)}/status`, {
+              method: "PATCH",
+              body: { status, reason },
+            });
+          }}
+          onSuccess={async () => {
             setModal(null);
             toast.success("Visit status updated successfully.");
             await loadQueue();

@@ -3,15 +3,14 @@ import { api, buildQuery, fetchAll } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import AppShell from "../components/AppShell";
 import { useToast } from "../components/Toast";
+import TransitionVisitModal from "../components/TransitionVisitModal";
 import {
   Alert,
   EmptyState,
-  Field,
   IconButton,
   LoadingBlock,
   Modal,
   Pagination,
-  Spinner,
   StatCard,
   StatusBadge,
 } from "../components/ui";
@@ -91,67 +90,6 @@ function VisitDetailModal({ visit, onClose }) {
           </div>
         )}
       </div>
-    </Modal>
-  );
-}
-
-function TransitionModal({ visit, options, onClose, onSaved }) {
-  const [target, setTarget] = useState(options[0] || "");
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    if (!target) return setError("Select a target status.");
-    setBusy(true);
-    setError("");
-    try {
-      await api(`/patients/visits/${encodeURIComponent(visit.visit_id)}/status`, {
-        method: "PATCH",
-        body: { status: target, reason: reason.trim() || null },
-      });
-      await onSaved(`Visit ${visit.visit_id} moved to ${target}.`);
-    } catch (e) {
-      if (!e.redirecting) setError(e.message);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Move Visit Stage"
-      subtitle={`${visit.visit_id} · Current stage: ${visit.status}`}
-      size="sm"
-      onClose={onClose}
-      busy={busy}
-      footer={
-        <>
-          <button type="button" className="btn btn-light" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" form="visit-transition-form" className="btn btn-primary" disabled={busy}>
-            {busy && <Spinner small />} Update Stage
-          </button>
-        </>
-      }
-    >
-      <Alert>{error}</Alert>
-      <form id="visit-transition-form" onSubmit={submit} noValidate>
-        <Field label="Target stage" htmlFor="vt-target" required>
-          <select id="vt-target" className="select" value={target} onChange={(e) => setTarget(e.target.value)}>
-            {options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-          </select>
-        </Field>
-        <Field label="Reason (optional)" htmlFor="vt-reason">
-          <textarea
-            id="vt-reason"
-            className="textarea"
-            rows={3}
-            placeholder="Reason or handoff note..."
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </Field>
-      </form>
     </Modal>
   );
 }
@@ -333,13 +271,25 @@ export default function VisitsPage() {
       )}
 
       {transitionVisit && (
-        <TransitionModal
+        <TransitionVisitModal
           visit={transitionVisit.visit}
-          options={transitionVisit.options}
+          targets={transitionVisit.options}
+          title="Move Visit Stage"
+          subtitle={`${transitionVisit.visit.visit_id} · Current stage: ${transitionVisit.visit.status}`}
+          targetLabel="Target stage"
+          confirmLabel="Update Stage"
+          reasonRows={3}
+          reasonPlaceholder="Reason or handoff note..."
           onClose={() => setTransitionVisit(null)}
-          onSaved={async (msg) => {
+          onConfirm={async ({ status, reason }) => {
+            await api(`/patients/visits/${encodeURIComponent(transitionVisit.visit.visit_id)}/status`, {
+              method: "PATCH",
+              body: { status, reason },
+            });
+          }}
+          onSuccess={async ({ status }) => {
             setTransitionVisit(null);
-            toast.success(msg);
+            toast.success(`Visit ${transitionVisit.visit.visit_id} moved to ${status}.`);
             await load();
           }}
         />
