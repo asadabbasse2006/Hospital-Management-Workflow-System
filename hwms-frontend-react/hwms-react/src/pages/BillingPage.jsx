@@ -17,6 +17,7 @@ import {
 import { formatCurrency, formatDateTime, formatDecimal } from "../lib/format";
 
 const PAGE_SIZE = 10;
+import { paginate } from "../lib/pagination";
 const INVOICE_STATUSES = ["Unpaid", "Partially Paid", "Paid", "Cancelled"];
 const PAYMENT_METHODS = ["Cash", "Card", "Bank Transfer", "Online"];
 
@@ -493,7 +494,7 @@ export default function BillingPage() {
     });
   }, [invoices, query, visitByPk]);
 
-  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pageRows = paginate(filtered, page, PAGE_SIZE);
   const totalCollected = filtered.reduce((sum, inv) => sum + Number(inv.amount_paid || 0), 0);
   const totalOutstanding = filtered
     .filter((inv) => inv.status !== "Cancelled")

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fetchAll } from "../api/client";
+import { getReference } from "../lib/referenceCache";
 import { useAuth } from "../auth/AuthContext";
 import AppShell from "../components/AppShell";
 import { useToast } from "../components/Toast";
@@ -344,7 +345,7 @@ export default function PatientsPage() {
   useEffect(() => {
     loadQueue();
     if (loadsDoctors) {
-      fetchAll("/doctors?is_active=true").then(setDoctors).catch((e) => { if (!e.redirecting) setError(e.message); });
+      getReference("/doctors?is_active=true").then(setDoctors).catch((e) => { if (!e.redirecting) setError(e.message); });
     }
   }, [loadQueue, loadsDoctors]);
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fetchAll } from "../api/client";
+import { getReference, invalidateReference } from "../lib/referenceCache";
 import AppShell from "../components/AppShell";
 import { useToast } from "../components/Toast";
 import { Alert, ConfirmDialog, EmptyState, Field, IconButton, LoadingBlock, Modal, Spinner, StatCard, StatusBadge } from "../components/ui";
@@ -18,6 +19,7 @@ function DepartmentForm({ department, onClose, onSaved }) {
     setBusy(true);
     try {
       await api(editing ? `/departments/${department.id}` : "/departments", { method: editing ? "PATCH" : "POST", body: { name: trimmed } });
+      invalidateReference("/departments");
       await onSaved(editing ? "Department updated successfully." : "Department created successfully.");
     } catch (e) {
       if (!e.redirecting) setError(e.message);
@@ -54,7 +56,7 @@ export default function DepartmentsPage() {
 
   const load = useCallback(async () => {
     setError("");
-    try { setDepartments(await fetchAll("/departments")); }
+    try { setDepartments(await getReference("/departments")); }
     catch (e) { if (!e.redirecting) setError(e.message); }
     finally { setLoading(false); }
   }, []);
@@ -70,6 +72,7 @@ export default function DepartmentsPage() {
     setBusy(true); setConfirmError("");
     try {
       await api(`/departments/${confirm.id}/status`, { method: "PATCH", body: { is_active: !confirm.is_active } });
+      invalidateReference("/departments");
       toast.success(`Department ${confirm.is_active ? "deactivated" : "activated"} successfully.`);
       setConfirm(null);
       await load();

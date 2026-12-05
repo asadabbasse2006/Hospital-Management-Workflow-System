@@ -18,6 +18,7 @@ import { allowedVisitTransitions, ROLES } from "../config";
 import { formatDateTime } from "../lib/format";
 
 const PAGE_SIZE = 15;
+import { paginate } from "../lib/pagination";
 const ALL_VISIT_STATUSES = [
   "Receptionist",
   "Visits",
@@ -144,7 +145,7 @@ export default function VisitsPage() {
     });
   }, [visits, filters.q]);
 
-  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pageRows = paginate(filtered, page, PAGE_SIZE);
   const emergencyCount = filtered.filter((v) => v.priority === "Emergency" && v.status !== "Completed").length;
   const activeCount = filtered.filter((v) => v.status !== "Completed").length;
 

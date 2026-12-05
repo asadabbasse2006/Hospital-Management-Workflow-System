@@ -17,6 +17,7 @@ import {
 import { formatCurrency, formatDate, initials } from "../lib/format";
 
 const PAGE_SIZE = 10;
+import { paginate } from "../lib/pagination";
 
 function FeeModal({ doctor, onClose, onSaved }) {
   const [fee, setFee] = useState(String(doctor.consultation_fee ?? "0.00"));
@@ -113,7 +114,7 @@ export default function DoctorsPage() {
     });
   }, [doctors, filters]);
 
-  const pageRows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pageRows = paginate(filtered, page, PAGE_SIZE);
   const activeCount = doctors.filter((d) => d.is_active).length;
 
   return (

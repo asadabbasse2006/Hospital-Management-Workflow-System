@@ -16,6 +16,9 @@ vi.mock("../api/client", async (importOriginal) => {
 });
 
 import { api, clearCsrfToken, setCsrfToken, setUnauthorizedHandler } from "../api/client";
+import { clearReferenceCache } from "../lib/referenceCache";
+
+vi.mock("../lib/referenceCache", () => ({ clearReferenceCache: vi.fn() }));
 
 function Probe() {
   const auth = useAuth();
@@ -210,5 +213,25 @@ describe("AuthContext", () => {
     expect(screen.getByTestId("status")).toHaveTextContent("anon");
     expect(screen.getByTestId("reason")).toHaveTextContent("expired");
     expect(screen.getByTestId("user")).toHaveTextContent("none");
+    expect(clearReferenceCache).toHaveBeenCalled();
+  });
+
+  it("clears the reference cache on logout", async () => {
+    clearReferenceCache.mockClear();
+    api
+      .mockResolvedValueOnce({ user: doctor, csrf_token: "t" })
+      .mockResolvedValueOnce(undefined);
+    renderAuth();
+
+    await act(async () => {
+      screen.getByText("login").click();
+    });
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("authed"));
+
+    await act(async () => {
+      screen.getByText("logout").click();
+    });
+
+    expect(clearReferenceCache).toHaveBeenCalled();
   });
 });

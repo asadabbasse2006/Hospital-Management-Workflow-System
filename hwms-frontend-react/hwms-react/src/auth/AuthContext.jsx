@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api, clearCsrfToken, setCsrfToken, setUnauthorizedHandler } from "../api/client";
+import { clearReferenceCache } from "../lib/referenceCache";
 
 const AuthContext = createContext(null);
 
@@ -11,6 +12,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      clearReferenceCache();
       setUser(null);
       setStatus("anon");
       setReason("expired");
@@ -50,6 +52,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     await api("/auth/logout", { method: "POST" }); // throws on failure; caller shows it
     clearCsrfToken();
+    clearReferenceCache();
     setUser(null);
     setStatus("anon");
     setReason("logout");

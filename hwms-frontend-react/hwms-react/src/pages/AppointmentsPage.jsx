@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fetchAll } from "../api/client";
+import { getReference } from "../lib/referenceCache";
 import { useAuth } from "../auth/AuthContext";
 import AppShell from "../components/AppShell";
 import { useToast } from "../components/Toast";
@@ -20,6 +21,7 @@ import { ROLES } from "../config";
 import { formatDateTime, toLocalDateTimeInput } from "../lib/format";
 
 const PAGE_SIZE = 10;
+import { paginate } from "../lib/pagination";
 
 function PatientPicker({ selected, onSelect }) {
   const [q, setQ] = useState("");
@@ -195,7 +197,7 @@ export default function AppointmentsPage() {
   useEffect(() => {
     load();
     if (user.role !== ROLES.DOCTOR) {
-      fetchAll("/doctors?is_active=true")
+      getReference("/doctors?is_active=true")
         .then(setDoctors)
         .catch((e) => { if (!e.redirecting) setError(e.message); });
     }
@@ -210,7 +212,7 @@ export default function AppointmentsPage() {
     });
   }, [appointments, filters]);
 
-  const rows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const rows = paginate(filtered, page, PAGE_SIZE);
   const count = (s) => filtered.filter((a) => a.status === s).length;
   const setFilter = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); setPage(1); };
   const canArriveRole = [ROLES.ADMIN, ROLES.RECEPTIONIST].includes(user.role);

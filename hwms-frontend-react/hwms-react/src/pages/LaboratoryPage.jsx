@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, buildQuery, fetchAll } from "../api/client";
+import { getApiReference, getReference, invalidateReference } from "../lib/referenceCache";
 import { useAuth } from "../auth/AuthContext";
 import AppShell from "../components/AppShell";
 import CollectSampleModal from "../components/laboratory/CollectSampleModal";
@@ -72,7 +73,7 @@ export default function LaboratoryPage() {
         const qs = buildQuery({ status: queueStatusFilter });
         const [q, t, v] = await Promise.all([
           api(`/laboratory/orders${qs}`),
-          api("/laboratory/tests?include_inactive=true"),
+          getApiReference("/laboratory/tests?include_inactive=true"),
           api("/patients/visits/queue"),
         ]);
         setQueueItems(Array.isArray(q) ? q : []);
@@ -99,13 +100,11 @@ export default function LaboratoryPage() {
         ]);
         setDoctorVisits(vis);
         setCorrections(Array.isArray(c) ? c : []);
-        if (!selectedDocVisitId && vis.length > 0) {
-          setSelectedDocVisitId(vis[0].visit_id);
-        }
+        setSelectedDocVisitId((prev) => prev || (Array.isArray(vis) && vis[0] ? vis[0].visit_id : ""));
       } else if (isAdmin) {
         const [t, d] = await Promise.all([
-          api("/laboratory/tests?include_inactive=true"),
-          fetchAll("/departments"),
+          getApiReference("/laboratory/tests?include_inactive=true"),
+          getReference("/departments"),
         ]);
         setTests(Array.isArray(t) ? t : []);
         setDepartments(Array.isArray(d) ? d : []);
@@ -115,21 +114,24 @@ export default function LaboratoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [isLabAssistant, isPathologist, isDoctor, isAdmin, queueStatusFilter, corrFilter, selectedDocVisitId]);
+  }, [isLabAssistant, isPathologist, isDoctor, isAdmin, queueStatusFilter, corrFilter]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
   useEffect(() => {
-    if (!isDoctor || !selectedDocVisitId) return;
+    if (!isDoctor || !selectedDocVisitId) return undefined;
+    let cancelled = false;
     Promise.all([
       api(`/laboratory/visits/${encodeURIComponent(selectedDocVisitId)}/orders`).catch(() => []),
       api(`/laboratory/visits/${encodeURIComponent(selectedDocVisitId)}/reports`).catch(() => []),
     ]).then(([o, r]) => {
+      if (cancelled) return;
       setDocOrders(Array.isArray(o) ? o : []);
       setDocReports(Array.isArray(r) ? r : []);
     });
+    return () => { cancelled = true; };
   }, [isDoctor, selectedDocVisitId]);
 
   const selectedQueueObjects = useMemo(
@@ -358,6 +360,7 @@ export default function LaboratoryPage() {
           onClose={() => setTestModal({ open: false, test: null })}
           onSaved={async (msg) => {
             setTestModal({ open: false, test: null });
+            invalidateReference("/laboratory/tests?include_inactive=true");
             toast.success(msg);
             await loadAll();
           }}
