@@ -1,0 +1,142 @@
+# Production Same-Origin Stack (Nginx HTTPS + Multi-Worker FastAPI + Private Redis + Maintenance)
+# Usage:
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+#
+# Database capacity note:
+#   SQLAlchemy defaults to pool_size=5, max_overflow=10 (max 15 connections per worker).
+#   Total theoretical API DB connections = WEB_CONCURRENCY * 15 (default 2 * 15 = 30, +1 during purge).
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - "redis-server"
+      - "--requirepass"
+      - "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}"
+      - "--save"
+      - ""
+      - "--appendonly"
+      - "no"
+      - "--maxmemory"
+      - "128mb"
+      - "--maxmemory-policy"
+      - "volatile-ttl"
+    networks:
+      - redis_net
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  api:
+    image: hwms-app:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+    restart: unless-stopped
+    # Never expose port 8000 to the public internet; only Nginx reaches `api` over `proxy_net`.
+    expose:
+      - "8000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      APP_ENV: ${APP_ENV:-production}
+      APP_BASE_URL: ${APP_BASE_URL:?APP_BASE_URL must be set}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS must be set}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      # Trust X-Forwarded-For / X-Forwarded-Proto ONLY from the static Nginx container IP.
+      FORWARDED_ALLOW_IPS: 172.28.10.10
+      RATE_LIMIT_STORAGE_URI: redis://:${REDIS_PASSWORD}@redis:6379/0
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:?OTP_HMAC_SECRET must be set}
+      OTP_EXPIRY_MINUTES: ${OTP_EXPIRY_MINUTES:-10}
+      OTP_LENGTH: ${OTP_LENGTH:-6}
+      OTP_MAX_ATTEMPTS: ${OTP_MAX_ATTEMPTS:-5}
+      OTP_RESEND_COOLDOWN_SECONDS: ${OTP_RESEND_COOLDOWN_SECONDS:-60}
+      OTP_MAX_RESENDS: ${OTP_MAX_RESENDS:-3}
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST must be set}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:?SMTP_FROM_EMAIL must be set}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Hospital Workflow and Management System}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+      SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-10}
+      SESSION_ABSOLUTE_TTL_HOURS: ${SESSION_ABSOLUTE_TTL_HOURS:-8}
+      SESSION_IDLE_TIMEOUT_MINUTES: ${SESSION_IDLE_TIMEOUT_MINUTES:-20}
+      LOGIN_MAX_FAILED_ATTEMPTS: ${LOGIN_MAX_FAILED_ATTEMPTS:-5}
+      LOGIN_LOCKOUT_MINUTES: ${LOGIN_LOCKOUT_MINUTES:-15}
+      LOGIN_RATE_LIMIT_PER_IP: ${LOGIN_RATE_LIMIT_PER_IP:-30/minute}
+      ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - proxy_net
+      - redis_net
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${TLS_CERTS_DIR:-./deploy/nginx/certs}:/etc/nginx/certs:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      proxy_net:
+        ipv4_address: 172.28.10.10
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/nginx-health || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  maintenance:
+    image: hwms-app:latest
+    pull_policy: never
+    restart: unless-stopped
+    command:
+      - "sh"
+      - "-c"
+      - "exec python -m scripts.purge_sessions --loop --interval-seconds \"$${PURGE_INTERVAL_SECONDS:-86400}\" --session-retention-days \"$${SESSION_RETENTION_DAYS:-7}\" --challenge-retention-hours \"$${CHALLENGE_RETENTION_HOURS:-24}\""
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      APP_ENV: ${APP_ENV:-production}
+      PURGE_INTERVAL_SECONDS: ${PURGE_INTERVAL_SECONDS:-86400}
+      SESSION_RETENTION_DAYS: ${SESSION_RETENTION_DAYS:-7}
+      CHALLENGE_RETENTION_HOURS: ${CHALLENGE_RETENTION_HOURS:-24}
+    depends_on:
+      api:
+        condition: service_started
+    networks:
+      - proxy_net
+
+networks:
+  proxy_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.10.0/24
+  redis_net:
+    driver: bridge
+    internal: true

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { APP_NAME, APP_SUBTITLE, NAV } from "../config";
 import { useAuth } from "../auth/AuthContext";
 import { initials } from "../lib/format";
@@ -9,6 +9,7 @@ export default function AppShell({ title, subtitle, actions, children }) {
   const { user, logout } = useAuth();
   const toast = useToast();
   const location = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -24,13 +25,16 @@ export default function AppShell({ title, subtitle, actions, children }) {
     setBusy(true);
     try {
       await logout();
+      navigate("/", { replace: true });
     } catch (error) {
       if (!error.redirecting) toast.error(error.message || "Logout failed. Please try again.");
       setBusy(false);
     }
   }
 
-  const groups = NAV.filter((item) => item.roles.includes(user.role)).reduce((acc, item) => {
+  const groups = NAV.filter(
+    (item) => item.key === "dashboard" || item.key === "profile" || item.roles.includes(user.role),
+  ).reduce((acc, item) => {
     (acc[item.group] = acc[item.group] || []).push(item);
     return acc;
   }, {});

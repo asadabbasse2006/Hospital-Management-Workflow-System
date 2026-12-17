@@ -23,3 +23,12 @@ dist/
 *.db
 *.sqlite
 *.sqlite3
+
+# TLS certificates (never commit private keys)
+deploy/nginx/certs/*.pem
+deploy/nginx/certs/*.key
+deploy/nginx/certs/*.crt
+
+# Shareable deployment templates (never contain real secrets)
+!.env.staging.example
+!.env.production.example

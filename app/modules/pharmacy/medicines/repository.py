@@ -1,6 +1,5 @@
-
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.db.models import Medicine, MedicineCategory
 
@@ -8,6 +7,7 @@ from app.db.models import Medicine, MedicineCategory
 # -------------------------
 # Medicine Categories
 # -------------------------
+
 
 def get_category_by_id(
     db: Session,
@@ -24,9 +24,12 @@ def get_category_by_name(
     db: Session,
     name: str,
 ) -> MedicineCategory | None:
+    normalized = " ".join(name.strip().split()).lower()
+    if not normalized:
+        return None
     return db.scalar(
         select(MedicineCategory).where(
-            MedicineCategory.name == name
+            func.lower(func.trim(MedicineCategory.name)) == normalized
         )
     )
 
@@ -34,6 +37,7 @@ def get_category_by_name(
 def list_categories(
     db: Session,
     include_inactive: bool = False,
+    search: str | None = None,
 ) -> list[MedicineCategory]:
     statement = select(MedicineCategory)
 
@@ -42,8 +46,15 @@ def list_categories(
             MedicineCategory.is_active.is_(True)
         )
 
+    if search and search.strip():
+        search_term = f"%{search.strip()}%"
+        statement = statement.where(
+            MedicineCategory.name.ilike(search_term)
+            | MedicineCategory.description.ilike(search_term)
+        )
+
     return list(
-        db.scalars(statement.order_by(MedicineCategory.name)).all()
+        db.scalars(statement.order_by(MedicineCategory.name.asc())).all()
     )
 
 
@@ -60,12 +71,15 @@ def create_category(
 # Medicines
 # -------------------------
 
+
 def get_medicine_by_id(
     db: Session,
     medicine_id: int,
 ) -> Medicine | None:
     return db.scalar(
-        select(Medicine).where(Medicine.id == medicine_id)
+        select(Medicine)
+        .options(selectinload(Medicine.category))
+        .where(Medicine.id == medicine_id)
     )
 
 
@@ -74,9 +88,9 @@ def get_medicine_by_code(
     medicine_code: str,
 ) -> Medicine | None:
     return db.scalar(
-        select(Medicine).where(
-            Medicine.medicine_code == medicine_code
-        )
+        select(Medicine)
+        .options(selectinload(Medicine.category))
+        .where(Medicine.medicine_code == medicine_code)
     )
 
 
@@ -86,7 +100,11 @@ def list_medicines(
     search: str | None = None,
     include_inactive: bool = False,
 ) -> list[Medicine]:
-    statement = select(Medicine)
+    statement = (
+        select(Medicine)
+        .join(MedicineCategory, MedicineCategory.id == Medicine.category_id)
+        .options(selectinload(Medicine.category))
+    )
 
     if not include_inactive:
         statement = statement.where(
@@ -98,15 +116,16 @@ def list_medicines(
             Medicine.category_id == category_id
         )
 
-    if search:
+    if search and search.strip():
         search_term = f"%{search.strip()}%"
         statement = statement.where(
             Medicine.generic_name.ilike(search_term)
             | Medicine.brand_name.ilike(search_term)
             | Medicine.medicine_code.ilike(search_term)
+            | MedicineCategory.name.ilike(search_term)
         )
 
-    statement = statement.order_by(Medicine.generic_name)
+    statement = statement.order_by(Medicine.generic_name.asc())
 
     return list(db.scalars(statement).all())
 

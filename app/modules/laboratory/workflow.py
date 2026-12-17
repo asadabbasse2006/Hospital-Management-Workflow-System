@@ -17,7 +17,7 @@ saved together (SRS REL-1).
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,7 +32,7 @@ from app.db.laboratory_models import (
     Sample,
     SampleTest,
 )
-from app.db.models import Patient, Visit
+from app.db.models import Patient, User, Visit
 from app.modules.audit import service as audit
 from app.modules.auth.schemas import UserPublic
 from app.modules.laboratory import access, views
@@ -100,7 +100,13 @@ def _load_active_tests(db: Session, test_ids: list[int]) -> list[LabTest]:
     return ordered
 
 
-def _new_item(order: LabOrder, test: LabTest) -> LabOrderItem:
+def _new_item(
+    order: LabOrder,
+    test: LabTest,
+    *,
+    priority: str = "Routine",
+    instructions: str | None = None,
+) -> LabOrderItem:
     # Fee, turnaround time and department are copied now so later catalog
     # changes never alter this order (BR-22).
     return LabOrderItem(
@@ -108,36 +114,50 @@ def _new_item(order: LabOrder, test: LabTest) -> LabOrderItem:
         test_id=test.id,
         department_id=test.department_id,
         status="Ordered",
+        priority=priority,
+        instructions=instructions,
         fee=test.fee,
         estimated_tat_minutes=test.estimated_tat_minutes,
     )
 
 
-# --------------------------------------------------------------- ordering
-
-
-def create_order(
-    db: Session, user: UserPublic, data: LabOrderCreate, *, request=None
-) -> dict:
-    visit = access.get_owned_visit(db, data.visit_id, user.id, lock=True)
+def create_order_in_tx(
+    db: Session,
+    *,
+    visit: Visit,
+    user: UserPublic,
+    item_inputs: list,
+    clinical_notes: str | None = None,
+    request=None,
+) -> LabOrder:
+    """Create a LabOrder and its LabOrderItems inside the caller's transaction (no commit)."""
     if visit.status != "With Doctor":
         raise access.conflict(
             "A laboratory order can only be created while the visit is "
             "With Doctor."
         )
 
-    tests = _load_active_tests(db, data.test_ids)
+    test_ids = [entry.test_id for entry in item_inputs]
+    tests_by_id = {t.id: t for t in _load_active_tests(db, test_ids)}
 
     order = LabOrder(
         order_code=yearly_code(db, prefix="LO", sequence="lab_order"),
         visit_pk=visit.id,
         ordered_by_user_id=user.id,
-        clinical_notes=data.clinical_notes,
+        clinical_notes=clinical_notes,
     )
     db.add(order)
     db.flush()
 
-    items = [_new_item(order, t) for t in tests]
+    items = [
+        _new_item(
+            order,
+            tests_by_id[entry.test_id],
+            priority=entry.priority,
+            instructions=entry.instructions,
+        )
+        for entry in item_inputs
+    ]
     db.add_all(items)
     db.flush()
 
@@ -159,6 +179,24 @@ def create_order(
         entity_id=order.id,
         request=request,
         details={"order_code": order.order_code, "tests": len(items)},
+    )
+    return order
+
+
+# --------------------------------------------------------------- ordering
+
+
+def create_order(
+    db: Session, user: UserPublic, data: LabOrderCreate, *, request=None
+) -> dict:
+    visit = access.get_owned_visit(db, data.visit_id, user.id, lock=True)
+    order = create_order_in_tx(
+        db,
+        visit=visit,
+        user=user,
+        item_inputs=data.resolved_items(),
+        clinical_notes=data.clinical_notes,
+        request=request,
     )
     db.commit()
     return views.order_view(db, user, order)
@@ -183,9 +221,20 @@ def add_items(
             "This order is already finalized. Create a new order instead."
         )
 
-    tests = _load_active_tests(db, data.test_ids)
+    item_inputs = data.resolved_items()
+    tests_by_id = {
+        t.id: t for t in _load_active_tests(db, [i.test_id for i in item_inputs])
+    }
     try:
-        items = [_new_item(order, t) for t in tests]
+        items = [
+            _new_item(
+                order,
+                tests_by_id[entry.test_id],
+                priority=entry.priority,
+                instructions=entry.instructions,
+            )
+            for entry in item_inputs
+        ]
         db.add_all(items)
         db.flush()
     except IntegrityError:
@@ -628,13 +677,26 @@ def work_queue(
     statuses = (status_filter,) if status_filter else allowed
 
     statement = (
-        select(LabOrderItem, LabOrder, LabTest, Visit, Patient)
+        select(LabOrderItem, LabOrder, LabTest, Visit, Patient, User.full_name)
         .join(LabOrder, LabOrder.id == LabOrderItem.order_id)
         .join(LabTest, LabTest.id == LabOrderItem.test_id)
         .join(Visit, Visit.id == LabOrder.visit_pk)
         .join(Patient, Patient.id == Visit.patient_id)
+        .join(User, User.id == LabOrder.ordered_by_user_id)
         .where(LabOrderItem.status.in_(statuses))
-        .order_by(LabOrderItem.ordered_at.asc(), LabOrderItem.id.asc())
+        .order_by(
+            case(
+                (Visit.priority == "Emergency", 0),
+                else_=1,
+            ),
+            case(
+                (LabOrderItem.priority == "STAT", 0),
+                (LabOrderItem.priority == "Urgent", 1),
+                else_=2,
+            ),
+            LabOrderItem.ordered_at.asc(),
+            LabOrderItem.id.asc(),
+        )
         .limit(limit)
         .offset(offset)
     )
@@ -658,21 +720,26 @@ def work_queue(
             "order_id": order.id,
             "order_code": order.order_code,
             "visit_id": visit.visit_id,
+            "visit_priority": visit.priority,
             "patient_id": patient.patient_id,
             "patient_name": patient.patient_name,
+            "ordered_by_user_id": order.ordered_by_user_id,
+            "ordered_by_name": ordered_by_name,
             "test_id": test.id,
             "test_code": test.code,
             "test_name": test.name,
             "specimen_type": test.specimen_type,
             "department_id": item.department_id,
             "status": item.status,
+            "priority": item.priority or "Routine",
+            "instructions": item.instructions or order.clinical_notes,
             "estimated_tat_minutes": item.estimated_tat_minutes,
             "sample_code": sample_codes.get(item.id),
             "ordered_at": item.ordered_at,
             "specimen_collected_at": item.specimen_collected_at,
             "result_entered_at": item.result_entered_at,
         }
-        for item, order, test, visit, patient in rows
+        for item, order, test, visit, patient, ordered_by_name in rows
     ]
 
 

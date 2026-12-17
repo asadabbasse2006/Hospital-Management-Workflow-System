@@ -6,6 +6,7 @@ import { LoadingBlock } from "./components/ui";
 import { ROUTE_ROLES } from "./config";
 import NotFoundPage from "./pages/NotFoundPage";
 
+const HomePage = lazy(() => import("./pages/HomePage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const UsersPage = lazy(() => import("./pages/UsersPage"));
@@ -34,6 +35,7 @@ export default function App() {
     <ErrorBoundary>
       <Suspense fallback={<LoadingBlock text="Loading page..." />}>
         <Routes>
+          <Route path="/" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
 
           <Route
@@ -58,7 +60,14 @@ export default function App() {
           <Route path="/doctors" element={guard("doctors", <DoctorsPage />)} />
           <Route path="/departments" element={guard("departments", <DepartmentsPage />)} />
           <Route path="/audit" element={guard("audit", <AuditLogsPage />)} />
-          <Route path="/profile" element={guard("profile", <ProfilePage />)} />
+          <Route
+            path="/profile"
+            element={
+              <RequireAuth>
+                <ProfilePage />
+              </RequireAuth>
+            }
+          />
 
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

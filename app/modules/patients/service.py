@@ -35,6 +35,7 @@ from app.modules.patients.schemas import (
 
 from app.modules.patients.schemas import normalize_cnic, normalize_phone
 from app.modules.patients.workflow import can_transition
+from app.modules.visits.service import ensure_no_outstanding_visit_work
 
 
 def _next_sequence(db: Session, sequence_name: str) -> int:
@@ -472,6 +473,10 @@ def transition_visit(
                     f"from '{visit.status}' to '{target_status}'."
                 ),
             )
+
+        if target_status == "Completed":
+            ensure_no_outstanding_visit_work(db, visit.id)
+
         old_status = visit.status
 
         visit.status = target_status

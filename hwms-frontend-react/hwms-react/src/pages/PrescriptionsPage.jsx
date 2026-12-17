@@ -128,7 +128,7 @@ function CreateRxModal({ completedVisits, onClose, onCreated }) {
   );
 }
 
-function RxDetailModal({ prescriptionId, onClose, onChanged }) {
+function RxDetailModal({ prescriptionId, formulary = [], onClose, onChanged }) {
   const toast = useToast();
   const [rx, setRx] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -148,6 +148,8 @@ function RxDetailModal({ prescriptionId, onClose, onChanged }) {
   const [addingItem, setAddingItem] = useState(false);
   const [removeTarget, setRemoveTarget] = useState(null);
   const [confirmIssue, setConfirmIssue] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState("");
 
@@ -273,16 +275,56 @@ function RxDetailModal({ prescriptionId, onClose, onChanged }) {
     }
   }
 
+  async function cancelRx(event) {
+    event.preventDefault();
+    if (cancelReason.trim().length < 3) {
+      setActionError("Provide an audited cancellation reason (at least 3 characters).");
+      return;
+    }
+    setActionBusy(true);
+    setActionError("");
+    try {
+      const updated = await api(`/pharmacy/prescriptions/${prescriptionId}/cancel`, {
+        method: "POST",
+        body: { reason: cancelReason.trim() },
+      });
+      setRx(updated);
+      setCancelOpen(false);
+      setCancelReason("");
+      toast.success(`Prescription ${updated.prescription_number} cancelled.`);
+      await onChanged();
+    } catch (e) {
+      if (!e.redirecting) setActionError(e.message);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   const isDraft = rx?.status === "Draft";
+  const hasAnyDispensed = (rx?.items || []).some((it) => Number(it.dispensed_quantity || 0) > 0);
+  const canCancel = rx && ["Draft", "Issued"].includes(rx.status) && !hasAnyDispensed;
 
   return (
     <Modal
       title={rx ? `Prescription ${rx.prescription_number}` : "Prescription"}
-      subtitle={rx ? `Consultation #${rx.consultation_id} · Created ${formatDateTime(rx.created_at)}` : ""}
+      subtitle={rx ? `${rx.patient_name ? `${rx.patient_name} (${rx.patient_business_id}) · Visit ${rx.visit_id} · ` : ""}Consultation #${rx.consultation_id} · Created ${formatDateTime(rx.created_at)}` : ""}
       size="xl"
       onClose={onClose}
       footer={
         <>
+          {canCancel && (
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                setActionError("");
+                setCancelReason("");
+                setCancelOpen(true);
+              }}
+            >
+              <i className="bi bi-x-circle" /> Cancel Prescription
+            </button>
+          )}
           {isDraft && rx.items.length > 0 && (
             <button type="button" className="btn btn-primary" onClick={() => { setActionError(""); setConfirmIssue(true); }}>
               <i className="bi bi-send-check" /> Issue Prescription
@@ -334,7 +376,7 @@ function RxDetailModal({ prescriptionId, onClose, onChanged }) {
                 <table className="table-compact" aria-label={`Prescribed medicines for ${rx.prescription_number}`}>
                   <thead>
                     <tr>
-                      <th scope="col">Medicine ID</th>
+                      <th scope="col">Medication</th>
                       <th scope="col">Dosage / Route</th>
                       <th scope="col">Frequency</th>
                       <th scope="col">Duration</th>
@@ -347,7 +389,10 @@ function RxDetailModal({ prescriptionId, onClose, onChanged }) {
                   <tbody>
                     {rx.items.map((item) => (
                       <tr key={item.id}>
-                        <th scope="row" className="cell-strong">#{item.medicine_id} <span className="cell-sub">{item.unit_of_measure}</span></th>
+                        <th scope="row" className="cell-strong">
+                          {item.medicine_name || item.generic_name || `#${item.medicine_id}`}
+                          <span className="cell-sub">{item.strength ? `${item.strength} · ` : ""}{item.unit_of_measure}</span>
+                        </th>
                         <td>{item.dosage}{item.route ? ` (${item.route})` : ""}</td>
                         <td>{item.frequency}</td>
                         <td>{item.duration_days ? `${item.duration_days} days` : "—"}</td>
@@ -370,25 +415,38 @@ function RxDetailModal({ prescriptionId, onClose, onChanged }) {
           {isDraft && (
             <form onSubmit={addItem} className="subcard" noValidate>
               <h3 className="section-title" style={{ marginBottom: 8 }}>Add Medicine Item</h3>
-              <Alert type="info">
-                Enter the Medicine ID from the pharmacy inventory (the backend currently restricts the medicine catalog endpoint to Admin and Pharmacy Assistant roles).
-              </Alert>
               <div className="form-grid" style={{ marginTop: 12 }}>
-                <Field label="Medicine ID" htmlFor="rxi-med" required>
-                  <input
-                    id="rxi-med"
-                    type="number"
-                    min="1"
-                    className="input"
-                    value={itemForm.medicine_id}
-                    onChange={(e) => setItemForm((f) => ({ ...f, medicine_id: e.target.value }))}
-                  />
+                <Field label="Medication" htmlFor="rxi-med" required>
+                  {formulary.length > 0 ? (
+                    <select
+                      id="rxi-med"
+                      className="select"
+                      value={itemForm.medicine_id}
+                      onChange={(e) => setItemForm((f) => ({ ...f, medicine_id: e.target.value }))}
+                    >
+                      <option value="">Select medication from catalog...</option>
+                      {formulary.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.medicine_code} — {m.generic_name}{m.brand_name ? ` (${m.brand_name})` : ""}{m.strength ? ` · ${m.strength}` : ""} · {m.dosage_form}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="rxi-med"
+                      type="number"
+                      min="1"
+                      className="input"
+                      value={itemForm.medicine_id}
+                      onChange={(e) => setItemForm((f) => ({ ...f, medicine_id: e.target.value }))}
+                    />
+                  )}
                 </Field>
                 <Field label="Dosage" htmlFor="rxi-dosage" required>
                   <input
                     id="rxi-dosage"
                     className="input"
-                    placeholder="e.g. 500mg"
+                    placeholder="e.g. 1 tablet or 5 ml"
                     value={itemForm.dosage}
                     onChange={(e) => setItemForm((f) => ({ ...f, dosage: e.target.value }))}
                   />
@@ -397,19 +455,36 @@ function RxDetailModal({ prescriptionId, onClose, onChanged }) {
                   <input
                     id="rxi-freq"
                     className="input"
-                    placeholder="e.g. Twice daily"
+                    list="rx-freq-options"
+                    placeholder="Select or type frequency"
                     value={itemForm.frequency}
                     onChange={(e) => setItemForm((f) => ({ ...f, frequency: e.target.value }))}
                   />
+                  <datalist id="rx-freq-options">
+                    <option value="Once daily" />
+                    <option value="Twice daily" />
+                    <option value="Three times daily" />
+                    <option value="Every 6 hours" />
+                    <option value="As needed" />
+                  </datalist>
                 </Field>
                 <Field label="Route" htmlFor="rxi-route">
                   <input
                     id="rxi-route"
                     className="input"
-                    placeholder="e.g. Oral"
+                    list="rx-route-options"
+                    placeholder="e.g. Oral, Topical, Injection"
                     value={itemForm.route}
                     onChange={(e) => setItemForm((f) => ({ ...f, route: e.target.value }))}
                   />
+                  <datalist id="rx-route-options">
+                    <option value="Oral" />
+                    <option value="Topical" />
+                    <option value="Injection" />
+                    <option value="Intravenous (IV)" />
+                    <option value="Intramuscular (IM)" />
+                    <option value="Inhalation" />
+                  </datalist>
                 </Field>
                 <Field label="Quantity" htmlFor="rxi-qty" required>
                   <input
@@ -477,6 +552,38 @@ function RxDetailModal({ prescriptionId, onClose, onChanged }) {
               onCancel={() => setConfirmIssue(false)}
             />
           )}
+
+          {cancelOpen && (
+            <Modal
+              title={`Cancel ${rx.prescription_number}?`}
+              subtitle="Audited prescription cancellation"
+              size="sm"
+              onClose={() => setCancelOpen(false)}
+              busy={actionBusy}
+              footer={
+                <>
+                  <button type="button" className="btn btn-light" onClick={() => setCancelOpen(false)} disabled={actionBusy}>Keep Prescription</button>
+                  <button type="submit" form="cancel-rx-form" className="btn btn-danger" disabled={actionBusy}>
+                    {actionBusy && <Spinner small />} Confirm Cancellation
+                  </button>
+                </>
+              }
+            >
+              <Alert>{actionError}</Alert>
+              <form id="cancel-rx-form" onSubmit={cancelRx} noValidate>
+                <Field label="Cancellation reason" htmlFor="rx-cancel-reason" required>
+                  <textarea
+                    id="rx-cancel-reason"
+                    className="textarea"
+                    rows={3}
+                    placeholder="Provide clinical reason for cancelling this prescription..."
+                    value={cancelReason}
+                    onChange={(e) => setCancelReason(e.target.value)}
+                  />
+                </Field>
+              </form>
+            </Modal>
+          )}
         </>
       )}
     </Modal>
@@ -487,6 +594,7 @@ export default function PrescriptionsPage() {
   const toast = useToast();
   const [prescriptions, setPrescriptions] = useState([]);
   const [completedVisits, setCompletedVisits] = useState([]);
+  const [formulary, setFormulary] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -499,12 +607,14 @@ export default function PrescriptionsPage() {
     setError("");
     try {
       const qs = buildQuery({ status: statusFilter });
-      const [rxList, visits] = await Promise.all([
+      const [rxList, visits, meds] = await Promise.all([
         fetchAll(`/pharmacy/prescriptions/${qs}`),
         fetchAll("/visits?status=Completed"),
+        api("/pharmacy/prescriptions/formulary").catch(() => []),
       ]);
       setPrescriptions(rxList);
       setCompletedVisits(visits);
+      setFormulary(Array.isArray(meds) ? meds : []);
     } catch (e) {
       if (!e.redirecting) setError(e.message);
     } finally {
@@ -631,6 +741,7 @@ export default function PrescriptionsPage() {
       {detailId && (
         <RxDetailModal
           prescriptionId={detailId}
+          formulary={formulary}
           onClose={() => setDetailId(null)}
           onChanged={load}
         />

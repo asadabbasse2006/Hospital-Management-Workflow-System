@@ -646,6 +646,14 @@ class Payment(Base):
 class MedicineCategory(Base):
     __tablename__ = "medicine_categories"
 
+    __table_args__ = (
+        Index(
+            "uq_medicine_categories_lower_name",
+            func.lower(func.trim(text("name"))),
+            unique=True,
+        ),
+    )
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
     name: Mapped[str] = mapped_column(
@@ -669,6 +677,18 @@ class MedicineCategory(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    medicines: Mapped[list["Medicine"]] = relationship(
+        "Medicine",
+        back_populates="category",
     )
 
 
@@ -766,6 +786,16 @@ class Medicine(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+    category: Mapped["MedicineCategory | None"] = relationship(
+        "MedicineCategory",
+        back_populates="medicines",
+    )
+
+    @property
+    def category_name(self) -> str | None:
+        return self.category.name if self.category is not None else None
+
 
 class Supplier(Base):
     __tablename__ = "suppliers"
@@ -1156,6 +1186,19 @@ class Prescription(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    cancelled_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    cancellation_reason: Mapped[str | None] = mapped_column(
+        String(500), nullable=True
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -1367,4 +1410,146 @@ class DispensingItem(Base):
             name="uq_dispensing_item_batch",
         ),
     )
+
+
+class UserSecuritySettings(Base):
+    """Per-user verified email and two-factor authentication settings."""
+
+    __tablename__ = "user_security_settings"
+
+    __table_args__ = (
+        CheckConstraint(
+            "two_factor_method IN ('email', 'totp')",
+            name="valid_two_factor_method",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+    )
+    email: Mapped[str | None] = mapped_column(
+        String(255),
+        unique=True,
+        nullable=True,
+    )
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    pending_email: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+    is_2fa_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false"),
+    )
+    two_factor_method: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        server_default=text("'email'"),
+    )
+    two_factor_enabled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class AuthOtpChallenge(Base):
+    """Short-lived hashed OTP challenges for 2FA login and email verification."""
+
+    __tablename__ = "auth_otp_challenges"
+
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('login_2fa', 'verify_email', 'password_reset')",
+            name="valid_auth_otp_purpose",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="auth_otp_attempt_count_nonnegative",
+        ),
+        CheckConstraint(
+            "max_attempts >= 1",
+            name="auth_otp_max_attempts_positive",
+        ),
+        CheckConstraint(
+            "resend_count >= 0",
+            name="auth_otp_resend_count_nonnegative",
+        ),
+        Index(
+            "ix_auth_otp_challenges_user_purpose_expires",
+            "user_id",
+            "purpose",
+            "expires_at",
+        ),
+        Index(
+            "ix_auth_otp_challenges_expires_at",
+            "expires_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    challenge_id: Mapped[str] = mapped_column(
+        String(64),
+        unique=True,
+        nullable=False,
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    purpose: Mapped[str] = mapped_column(String(30), nullable=False)
+    target_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    otp_salt: Mapped[str] = mapped_column(String(64), nullable=False)
+    otp_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempt_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("0"),
+    )
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    resend_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default=text("0"),
+    )
+    last_sent_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    invalidated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
 

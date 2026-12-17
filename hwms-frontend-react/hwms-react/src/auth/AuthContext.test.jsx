@@ -40,6 +40,8 @@ function Probe() {
       <button onClick={run(() => auth.refresh())}>refresh</button>
       <button onClick={run(() => auth.login("doc", "pw"))}>login</button>
       <button onClick={run(() => auth.login("bad", "pw"))}>badlogin</button>
+      <button onClick={run(() => auth.verify2fa("chal-1", "123456", "doc"))}>verify2fa</button>
+      <button onClick={run(() => auth.resend2fa("chal-1"))}>resend2fa</button>
       <button onClick={run(() => auth.logout())}>logout</button>
     </div>
   );
@@ -233,5 +235,61 @@ describe("AuthContext", () => {
     });
 
     expect(clearReferenceCache).toHaveBeenCalled();
+  });
+
+  it("does not authenticate when login returns a 2FA challenge", async () => {
+    api.mockResolvedValueOnce({
+      requires_2fa: true,
+      challenge_id: "chal-1",
+      method: "email",
+      masked_destination: "d***@hospital.org",
+      expires_in_seconds: 600,
+      resend_cooldown_seconds: 60,
+      resends_remaining: 3,
+    });
+    renderAuth();
+
+    await act(async () => {
+      screen.getByText("login").click();
+    });
+
+    expect(setCsrfToken).not.toHaveBeenCalled();
+    expect(screen.getByTestId("status")).toHaveTextContent("unknown");
+    expect(screen.getByTestId("user")).toHaveTextContent("none");
+  });
+
+  it("completes authentication after verify2fa succeeds", async () => {
+    api.mockResolvedValueOnce({ user: doctor, csrf_token: "csrf-2fa" });
+    renderAuth();
+
+    await act(async () => {
+      screen.getByText("verify2fa").click();
+    });
+
+    expect(api).toHaveBeenCalledWith("/auth/verify-2fa", {
+      method: "POST",
+      body: { challenge_id: "chal-1", otp: "123456", username: "doc" },
+      skipCsrf: true,
+      skipAuthRedirect: true,
+    });
+    expect(setCsrfToken).toHaveBeenCalledWith("csrf-2fa");
+    await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("authed"));
+    expect(screen.getByTestId("user")).toHaveTextContent("doc:Doctor");
+  });
+
+  it("calls /auth/resend-2fa cleanly", async () => {
+    api.mockResolvedValueOnce({ challenge_id: "chal-1", resend_cooldown_seconds: 60 });
+    renderAuth();
+
+    await act(async () => {
+      screen.getByText("resend2fa").click();
+    });
+
+    expect(api).toHaveBeenCalledWith("/auth/resend-2fa", {
+      method: "POST",
+      body: { challenge_id: "chal-1" },
+      skipCsrf: true,
+      skipAuthRedirect: true,
+    });
   });
 });

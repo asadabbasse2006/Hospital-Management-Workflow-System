@@ -13,6 +13,9 @@ export default function RequireAuth({ roles, children }) {
     return <div className="boot"><LoadingBlock text="Checking your session..." /></div>;
   }
   if (!user) {
+    if (reason === "logout") {
+      return <Navigate to="/" replace />;
+    }
     return <Navigate to="/login" replace state={{ from: location.pathname, reason: reason || "expired" }} />;
   }
   if (roles && !roles.includes(user.role)) {

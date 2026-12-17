@@ -20,15 +20,44 @@ import {
 import { ROLES } from "../config";
 import { formatCurrency, formatDate, formatDateTime, formatDecimal } from "../lib/format";
 
-function DispenseModal({ onClose, onSaved }) {
-  const [prescriptionId, setPrescriptionId] = useState("");
+function DispenseModal({ initialPrescription = null, onClose, onSaved }) {
+  const lockedRx = Boolean(initialPrescription);
+  const [prescriptionId, setPrescriptionId] = useState(
+    initialPrescription ? String(initialPrescription.id) : "",
+  );
   const [notes, setNotes] = useState("");
-  const [items, setItems] = useState([{ prescription_item_id: "", quantity: "" }]);
+  const [items, setItems] = useState(() => {
+    if (initialPrescription && Array.isArray(initialPrescription.items)) {
+      return initialPrescription.items
+        .map((it) => {
+          const remaining = Math.max(
+            0,
+            Number(it.remaining_quantity ?? Number(it.quantity) - Number(it.dispensed_quantity || 0)),
+          );
+          const available = Number(it.available_quantity ?? 0);
+          const suggested = remaining > 0 && available > 0 ? Math.min(remaining, available) : 0;
+          return {
+            prescription_item_id: String(it.id),
+            medicine_label: `${it.medicine_name || it.generic_name || `Medicine #${it.medicine_id}`}${it.strength ? ` (${it.strength})` : ""}`,
+            dosage_summary: `${it.dosage}${it.route ? ` · ${it.route}` : ""} · ${it.frequency}`,
+            unit_of_measure: it.unit_of_measure || "",
+            prescribed_qty: Number(it.quantity),
+            dispensed_qty: Number(it.dispensed_quantity || 0),
+            remaining_qty: remaining,
+            available_qty: available,
+            include: remaining > 0 && suggested > 0,
+            quantity: suggested > 0 ? String(suggested) : "",
+          };
+        })
+        .filter((row) => row.remaining_qty > 0);
+    }
+    return [{ prescription_item_id: "", quantity: "", include: true }];
+  });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   function addRow() {
-    setItems((p) => [...p, { prescription_item_id: "", quantity: "" }]);
+    setItems((p) => [...p, { prescription_item_id: "", quantity: "", include: true }]);
   }
   function updateRow(idx, key, val) {
     setItems((p) => p.map((r, i) => (i === idx ? { ...r, [key]: val } : r)));
@@ -42,16 +71,28 @@ function DispenseModal({ onClose, onSaved }) {
     setError("");
     const rxId = Number(prescriptionId);
     if (!rxId || rxId <= 0) return setError("Enter a valid Prescription ID.");
-    if (items.length === 0) return setError("Add at least one prescription item to dispense.");
+
+    const activeRows = lockedRx ? items.filter((r) => r.include) : items;
+    if (activeRows.length === 0) {
+      return setError("Select at least one medication item with a positive quantity to dispense.");
+    }
 
     const parsedItems = [];
     const seen = new Set();
-    for (let i = 0; i < items.length; i += 1) {
-      const itemId = Number(items[i].prescription_item_id);
-      const qty = Number(items[i].quantity);
+    for (let i = 0; i < activeRows.length; i += 1) {
+      const row = activeRows[i];
+      const itemId = Number(row.prescription_item_id);
+      const qty = Number(row.quantity);
       if (!itemId || itemId <= 0) return setError(`Row #${i + 1}: enter a valid Prescription Item ID.`);
       if (seen.has(itemId)) return setError(`Duplicate Prescription Item ID #${itemId}.`);
-      if (Number.isNaN(qty) || qty <= 0) return setError(`Row #${i + 1}: enter a quantity greater than 0.`);
+      if (Number.isNaN(qty) || qty <= 0) {
+        return setError(`${row.medicine_label || `Row #${i + 1}`}: enter a quantity greater than 0.`);
+      }
+      if (lockedRx && qty > row.remaining_qty + 1e-9) {
+        return setError(
+          `${row.medicine_label}: dispense quantity (${qty}) cannot exceed remaining quantity (${formatDecimal(row.remaining_qty)}).`,
+        );
+      }
       seen.add(itemId);
       parsedItems.push({ prescription_item_id: itemId, quantity: qty.toFixed(3) });
     }
@@ -75,9 +116,17 @@ function DispenseModal({ onClose, onSaved }) {
 
   return (
     <Modal
-      title="Dispense Prescription"
-      subtitle="Allocates usable stock automatically using First-Expired-First-Out (FEFO)."
-      size="lg"
+      title={
+        lockedRx
+          ? `Dispense ${initialPrescription.prescription_number}`
+          : "Dispense Prescription"
+      }
+      subtitle={
+        lockedRx
+          ? `${initialPrescription.patient_name || "Patient"} (${initialPrescription.patient_business_id || "—"}) · Visit ${initialPrescription.visit_id || "—"} · Prescribed by ${initialPrescription.doctor_name || "Doctor"}`
+          : "Allocates usable stock automatically using First-Expired-First-Out (FEFO)."
+      }
+      size="xl"
       onClose={onClose}
       busy={busy}
       footer={
@@ -89,51 +138,123 @@ function DispenseModal({ onClose, onSaved }) {
         </>
       }
     >
-      <Alert type="info">
-        The backend currently restricts prescription listing endpoints to Doctors, so enter the Prescription ID and Prescription Item IDs to dispense against FEFO stock batches.
-      </Alert>
       <Alert>{error}</Alert>
       <form id="dispense-form" onSubmit={submit} noValidate>
-        <Field label="Prescription ID" htmlFor="dsp-rx-id" required>
-          <input id="dsp-rx-id" type="number" min="1" className="input" value={prescriptionId} onChange={(e) => setPrescriptionId(e.target.value)} />
-        </Field>
-
-        <div className="subcard" style={{ marginBottom: 14 }}>
-          <div className="card-head" style={{ marginBottom: 8 }}>
-            <strong>Items to Dispense</strong>
-            <button type="button" className="btn btn-light btn-sm" onClick={addRow}>
-              <i className="bi bi-plus-lg" /> Add row
-            </button>
-          </div>
-          {items.map((row, idx) => (
-            <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, marginBottom: 8, alignItems: "center" }}>
-              <input
-                type="number"
-                min="1"
-                className="input"
-                placeholder="Prescription Item ID"
-                aria-label={`Row ${idx + 1} prescription item ID`}
-                value={row.prescription_item_id}
-                onChange={(e) => updateRow(idx, "prescription_item_id", e.target.value)}
-              />
-              <input
-                type="number"
-                min="0.001"
-                step="0.001"
-                className="input"
-                placeholder="Quantity"
-                aria-label={`Row ${idx + 1} quantity`}
-                value={row.quantity}
-                onChange={(e) => updateRow(idx, "quantity", e.target.value)}
-              />
-              {items.length > 1 && (
-                <IconButton icon="bi-trash" tone="danger" title="Remove row" onClick={() => removeRow(idx)} />
-              )}
+        {lockedRx ? (
+          <div className="subcard" style={{ marginBottom: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
+              <div>
+                <strong>Medications to Dispense</strong>
+                <p className="cell-sub">
+                  Medications and dosages are locked to the doctor&apos;s order. Enter partial or full quantities up to the remaining amount.
+                </p>
+              </div>
+              <StatusBadge value={initialPrescription.fulfillment_status || initialPrescription.status} />
             </div>
-          ))}
-        </div>
+            {items.length === 0 ? (
+              <p className="cell-sub">All items on this prescription have already been dispensed.</p>
+            ) : (
+              <div className="table-wrap" role="region" aria-label="Prescription items to dispense" tabIndex={0}>
+                <table className="table-compact" aria-label="Prescription items to dispense">
+                  <thead>
+                    <tr>
+                      <th scope="col">Include</th>
+                      <th scope="col">Medication</th>
+                      <th scope="col">Prescribed</th>
+                      <th scope="col">Dispensed</th>
+                      <th scope="col">Remaining</th>
+                      <th scope="col">Available Stock</th>
+                      <th scope="col">Dispense Qty</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((row, idx) => (
+                      <tr key={row.prescription_item_id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Include ${row.medicine_label}`}
+                            checked={Boolean(row.include)}
+                            onChange={(e) => updateRow(idx, "include", e.target.checked)}
+                          />
+                        </td>
+                        <th scope="row">
+                          <span className="cell-strong">{row.medicine_label}</span>
+                          <span className="cell-sub">{row.dosage_summary}</span>
+                        </th>
+                        <td>{formatDecimal(row.prescribed_qty)} {row.unit_of_measure}</td>
+                        <td>{formatDecimal(row.dispensed_qty)}</td>
+                        <td className="cell-strong">{formatDecimal(row.remaining_qty)}</td>
+                        <td>
+                          <span className={row.available_qty < row.remaining_qty ? "badge badge-warning" : "badge badge-success"}>
+                            {formatDecimal(row.available_qty)} {row.unit_of_measure}
+                          </span>
+                        </td>
+                        <td>
+                          <input
+                            type="number"
+                            min="0.001"
+                            max={row.remaining_qty}
+                            step="0.001"
+                            className="input"
+                            style={{ maxWidth: 130 }}
+                            aria-label={`Dispense quantity for ${row.medicine_label}`}
+                            disabled={!row.include}
+                            value={row.quantity}
+                            onChange={(e) => updateRow(idx, "quantity", e.target.value)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <Field label="Prescription ID" htmlFor="dsp-rx-id" required>
+              <input id="dsp-rx-id" type="number" min="1" className="input" value={prescriptionId} onChange={(e) => setPrescriptionId(e.target.value)} />
+            </Field>
 
-        <Field label="Notes (optional)" htmlFor="dsp-notes">
+            <div className="subcard" style={{ marginBottom: 14 }}>
+              <div className="card-head" style={{ marginBottom: 8 }}>
+                <strong>Items to Dispense</strong>
+                <button type="button" className="btn btn-light btn-sm" onClick={addRow}>
+                  <i className="bi bi-plus-lg" /> Add row
+                </button>
+              </div>
+              {items.map((row, idx) => (
+                <div key={idx} style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, marginBottom: 8, alignItems: "center" }}>
+                  <input
+                    type="number"
+                    min="1"
+                    className="input"
+                    placeholder="Prescription Item ID"
+                    aria-label={`Row ${idx + 1} prescription item ID`}
+                    value={row.prescription_item_id}
+                    onChange={(e) => updateRow(idx, "prescription_item_id", e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    className="input"
+                    placeholder="Quantity"
+                    aria-label={`Row ${idx + 1} quantity`}
+                    value={row.quantity}
+                    onChange={(e) => updateRow(idx, "quantity", e.target.value)}
+                  />
+                  {items.length > 1 && (
+                    <IconButton icon="bi-trash" tone="danger" title="Remove row" onClick={() => removeRow(idx)} />
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        <Field label="Dispensing Notes (optional)" htmlFor="dsp-notes">
           <textarea id="dsp-notes" className="textarea" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
       </form>
@@ -402,7 +523,7 @@ function ReceivePOItemModal({ po, item, medicineLabel, onClose, onSaved }) {
   );
 }
 
-function MedicineModal({ medicine, categories, onClose, onSaved }) {
+export function MedicineModal({ medicine, categories = [], onClose, onSaved }) {
   const editing = Boolean(medicine);
   const [f, setF] = useState({
     medicine_code: medicine?.medicine_code || "",
@@ -418,9 +539,45 @@ function MedicineModal({ medicine, categories, onClose, onSaved }) {
     requires_prescription: medicine ? medicine.requires_prescription : true,
     is_active: medicine ? medicine.is_active : true,
   });
+  const [activeCategories, setActiveCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesError, setCategoriesError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
+
+  const loadActiveCategories = useCallback(async () => {
+    setCategoriesLoading(true);
+    setCategoriesError("");
+    try {
+      const data = await api("/pharmacy/medicines/categories");
+      setActiveCategories(Array.isArray(data) ? data.filter((c) => c.is_active !== false) : []);
+    } catch (e) {
+      if (!e.redirecting) {
+        setCategoriesError(e.message || "Unable to load medicine categories.");
+      }
+    } finally {
+      setCategoriesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadActiveCategories();
+  }, [loadActiveCategories]);
+
+  const selectableCategories = useMemo(() => {
+    const list = [...activeCategories];
+    const currentCatId = medicine?.category_id ? Number(medicine.category_id) : null;
+    if (currentCatId && !list.some((c) => c.id === currentCatId)) {
+      const fallback = categories.find((c) => c.id === currentCatId);
+      if (fallback) {
+        list.push(fallback);
+      } else if (medicine?.category_name) {
+        list.push({ id: currentCatId, name: medicine.category_name, is_active: false });
+      }
+    }
+    return list;
+  }, [activeCategories, categories, medicine]);
 
   async function submit(event) {
     event.preventDefault();
@@ -472,23 +629,62 @@ function MedicineModal({ medicine, categories, onClose, onSaved }) {
       footer={
         <>
           <button type="button" className="btn btn-light" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" form="med-form" className="btn btn-primary" disabled={busy}>
+          <button
+            type="submit"
+            form="med-form"
+            className="btn btn-primary"
+            disabled={busy || categoriesLoading || (selectableCategories.length === 0 && !categoriesError)}
+          >
             {busy && <Spinner small />} Save Medicine
           </button>
         </>
       }
     >
       <Alert>{error}</Alert>
+      {categoriesError && (
+        <Alert>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span>Failed to load categories: {categoriesError}</span>
+            <button type="button" className="btn btn-light btn-sm" onClick={loadActiveCategories}>
+              Retry
+            </button>
+          </div>
+        </Alert>
+      )}
+      {!categoriesLoading && !categoriesError && selectableCategories.length === 0 && (
+        <Alert type="warning">
+          No active medicine categories are available. Please add or activate a category in Medicine Categories before registering a medicine.
+        </Alert>
+      )}
       <form id="med-form" onSubmit={submit} noValidate>
         <div className="form-grid">
           <Field label="Medicine code" htmlFor="m-code" required><input id="m-code" className="input" value={f.medicine_code} onChange={set("medicine_code")} /></Field>
           <Field label="Generic name" htmlFor="m-gen" required><input id="m-gen" className="input" value={f.generic_name} onChange={set("generic_name")} /></Field>
           <Field label="Brand name" htmlFor="m-brand"><input id="m-brand" className="input" value={f.brand_name} onChange={set("brand_name")} /></Field>
-          <Field label="Category" htmlFor="m-cat" required>
-            <select id="m-cat" className="select" value={f.category_id} onChange={set("category_id")}>
-              <option value="">Select category</option>
-              {categories.filter((c) => c.is_active || c.id === Number(f.category_id)).map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
+          <Field
+            label="Category"
+            htmlFor="m-cat"
+            required
+            hint={categoriesLoading ? "Loading categories from pharmacy catalog..." : undefined}
+          >
+            <select
+              id="m-cat"
+              className="select"
+              value={f.category_id}
+              onChange={set("category_id")}
+              disabled={categoriesLoading || selectableCategories.length === 0}
+            >
+              <option value="">
+                {categoriesLoading
+                  ? "Loading categories..."
+                  : selectableCategories.length === 0
+                    ? "No categories available"
+                    : "Select category"}
+              </option>
+              {selectableCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}{c.is_active === false ? " (Inactive)" : ""}
+                </option>
               ))}
             </select>
           </Field>
@@ -595,7 +791,7 @@ function SupplierModal({ supplier, onClose, onSaved }) {
   );
 }
 
-function CategoryModal({ category, onClose, onSaved }) {
+export function CategoryModal({ category, onClose, onSaved }) {
   const editing = Boolean(category);
   const [name, setName] = useState(category?.name || "");
   const [description, setDescription] = useState(category?.description || "");
@@ -606,17 +802,18 @@ function CategoryModal({ category, onClose, onSaved }) {
   async function submit(event) {
     event.preventDefault();
     setError("");
-    if (name.trim().length < 2) return setError("Category name must be at least 2 characters.");
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2) return setError("Category name must be at least 2 characters.");
     setBusy(true);
     try {
-      const payload = { name: name.trim(), description: description.trim() || null };
+      const payload = { name: trimmedName, description: description.trim() || null };
       if (editing) {
         payload.is_active = isActive;
-        await api(`/pharmacy/medicines/categories/${category.id}`, { method: "PATCH", body: payload });
+        await api(`/pharmacy/medicines/categories/${category.id}`, { method: "PUT", body: payload });
       } else {
         await api("/pharmacy/medicines/categories", { method: "POST", body: payload });
       }
-      await onSaved(editing ? "Category updated." : "Category created.");
+      await onSaved(editing ? `Category "${trimmedName}" updated.` : `Category "${trimmedName}" created.`);
     } catch (e) {
       if (!e.redirecting) setError(e.message);
       setBusy(false);
@@ -665,6 +862,8 @@ export default function PharmacyPage() {
   const [error, setError] = useState("");
 
   const [queue, setQueue] = useState([]);
+  const [rxQueue, setRxQueue] = useState([]);
+  const [rxStatusFilter, setRxStatusFilter] = useState("active");
   const [dispensings, setDispensings] = useState([]);
   const [balances, setBalances] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -677,7 +876,15 @@ export default function PharmacyPage() {
   const [batchMedFilter, setBatchMedFilter] = useState("");
   const [includeExpired, setIncludeExpired] = useState(false);
 
+  // Medicines & Category management filters
+  const [medSearch, setMedSearch] = useState("");
+  const [medCategoryFilter, setMedCategoryFilter] = useState("");
+  const [medStatusFilter, setMedStatusFilter] = useState("all");
+  const [catSearch, setCatSearch] = useState("");
+  const [catStatusFilter, setCatStatusFilter] = useState("all");
+
   const [dispenseOpen, setDispenseOpen] = useState(false);
+  const [dispenseTargetRx, setDispenseTargetRx] = useState(null);
   const [dispenseDetail, setDispenseDetail] = useState(null);
   const [visitMove, setVisitMove] = useState(null); // { visit, target }
   const [moveBusy, setMoveBusy] = useState(false);
@@ -688,6 +895,9 @@ export default function PharmacyPage() {
   const [medModal, setMedModal] = useState({ open: false, med: null });
   const [supModal, setSupModal] = useState({ open: false, sup: null });
   const [catModal, setCatModal] = useState({ open: false, cat: null });
+  const [catStatusToggle, setCatStatusToggle] = useState(null); // { category, nextActive }
+  const [catToggleBusy, setCatToggleBusy] = useState(false);
+  const [catToggleError, setCatToggleError] = useState("");
 
   const loadAll = useCallback(async () => {
     setError("");
@@ -697,8 +907,9 @@ export default function PharmacyPage() {
         medicine_id: batchMedFilter,
         include_expired: includeExpired ? "true" : "",
       });
-      const [q, dsp, bal, bat, pos, meds, cats, sups] = await Promise.all([
+      const [q, rxList, dsp, bal, bat, pos, meds, cats, sups] = await Promise.all([
         api("/patients/visits/queue").catch(() => []),
+        fetchAll("/pharmacy/dispensing/queue?status=all").catch(() => []),
         fetchAll("/pharmacy/dispensing/"),
         api("/pharmacy/stock/balances?near_expiry_days=30"),
         api(`/pharmacy/stock/batches${batchQs}`),
@@ -708,6 +919,7 @@ export default function PharmacyPage() {
         api("/pharmacy/stock/suppliers?include_inactive=true"),
       ]);
       setQueue(Array.isArray(q) ? q.filter((v) => v.status === "Pharmacy") : []);
+      setRxQueue(Array.isArray(rxList) ? rxList : []);
       setDispensings(dsp);
       setBalances(Array.isArray(bal) ? bal : []);
       setBatches(Array.isArray(bat) ? bat : []);
@@ -729,6 +941,70 @@ export default function PharmacyPage() {
   const medById = useMemo(() => new Map(medicines.map((m) => [m.id, m])), [medicines]);
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const supById = useMemo(() => new Map(suppliers.map((s) => [s.id, s])), [suppliers]);
+
+  const medCountByCatId = useMemo(() => {
+    const counts = new Map();
+    for (const m of medicines) {
+      counts.set(m.category_id, (counts.get(m.category_id) || 0) + 1);
+    }
+    return counts;
+  }, [medicines]);
+
+  const resolveCategoryName = useCallback(
+    (med) => med.category_name || catById.get(med.category_id)?.name || `#${med.category_id}`,
+    [catById],
+  );
+
+  const filteredMedicines = useMemo(() => {
+    const q = medSearch.trim().toLowerCase();
+    return medicines.filter((m) => {
+      if (medCategoryFilter && String(m.category_id) !== String(medCategoryFilter)) {
+        return false;
+      }
+      if (medStatusFilter === "active" && !m.is_active) return false;
+      if (medStatusFilter === "inactive" && m.is_active) return false;
+      if (!q) return true;
+      const categoryLabel = resolveCategoryName(m);
+      return `${m.medicine_code} ${m.generic_name} ${m.brand_name || ""} ${m.strength || ""} ${categoryLabel}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [medicines, medCategoryFilter, medStatusFilter, medSearch, resolveCategoryName]);
+
+  const filteredCategories = useMemo(() => {
+    const q = catSearch.trim().toLowerCase();
+    return categories.filter((c) => {
+      if (catStatusFilter === "active" && !c.is_active) return false;
+      if (catStatusFilter === "inactive" && c.is_active) return false;
+      if (!q) return true;
+      return `${c.name} ${c.description || ""}`.toLowerCase().includes(q);
+    });
+  }, [categories, catSearch, catStatusFilter]);
+
+  async function confirmCategoryStatusChange() {
+    if (!catStatusToggle) return;
+    const { category, nextActive } = catStatusToggle;
+    setCatToggleBusy(true);
+    setCatToggleError("");
+    try {
+      if (!nextActive) {
+        await api(`/pharmacy/medicines/categories/${category.id}`, { method: "DELETE" });
+        toast.success(`Category "${category.name}" deactivated.`);
+      } else {
+        await api(`/pharmacy/medicines/categories/${category.id}`, {
+          method: "PUT",
+          body: { is_active: true },
+        });
+        toast.success(`Category "${category.name}" activated.`);
+      }
+      setCatStatusToggle(null);
+      await loadAll();
+    } catch (e) {
+      if (!e.redirecting) setCatToggleError(e.message || "Unable to update category status.");
+    } finally {
+      setCatToggleBusy(false);
+    }
+  }
 
   const medLabel = (id) => {
     const m = medById.get(id);
@@ -776,6 +1052,14 @@ export default function PharmacyPage() {
 
   const lowStockCount = balances.filter((b) => b.is_low_stock).length;
   const nearExpiryCount = balances.filter((b) => Number(b.near_expiry_stock) > 0).length;
+  const activeRxCount = rxQueue.filter((rx) => ["Issued", "Partially Dispensed"].includes(rx.status)).length;
+  const filteredRxQueue = useMemo(() => {
+    if (rxStatusFilter === "active") {
+      return rxQueue.filter((rx) => ["Issued", "Partially Dispensed"].includes(rx.status));
+    }
+    if (rxStatusFilter === "all") return rxQueue;
+    return rxQueue.filter((rx) => (rx.fulfillment_status || rx.status) === rxStatusFilter);
+  }, [rxQueue, rxStatusFilter]);
 
   return (
     <AppShell
@@ -786,7 +1070,14 @@ export default function PharmacyPage() {
           <button type="button" className="btn btn-light" onClick={loadAll} disabled={loading}>
             <i className="bi bi-arrow-clockwise" /> Refresh
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setDispenseOpen(true)}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setDispenseTargetRx(null);
+              setDispenseOpen(true);
+            }}
+          >
             <i className="bi bi-capsule" /> Dispense Prescription
           </button>
         </>
@@ -795,10 +1086,10 @@ export default function PharmacyPage() {
       <Alert>{error}</Alert>
 
       <div className="grid grid-stats">
+        <StatCard icon="bi-prescription2" label="Pending Prescriptions" value={activeRxCount} tone={activeRxCount > 0 ? "warning" : undefined} />
         <StatCard icon="bi-people" label="Pharmacy Visit Queue" value={queue.length} />
         <StatCard icon="bi-capsule" label="Dispensing Records" value={dispensings.length} />
-        <StatCard icon="bi-exclamation-triangle" label="Low Stock Medicines" value={lowStockCount} tone={lowStockCount > 0 ? "danger" : "success"} />
-        <StatCard icon="bi-hourglass-bottom" label="Near Expiry (30d)" value={nearExpiryCount} tone={nearExpiryCount > 0 ? "warning" : "success"} />
+        <StatCard icon="bi-exclamation-triangle" label="Low Stock / Near Expiry" value={`${lowStockCount} / ${nearExpiryCount}`} tone={lowStockCount > 0 ? "danger" : nearExpiryCount > 0 ? "warning" : "success"} />
       </div>
 
       <Tabs
@@ -806,10 +1097,11 @@ export default function PharmacyPage() {
         onChange={setTab}
         idPrefix="pharmacy"
         tabs={[
-          { key: "dispensing", label: "Queue & Dispensing", icon: "bi-capsule", badge: queue.length },
+          { key: "dispensing", label: "Queue & Dispensing", icon: "bi-capsule", badge: activeRxCount || queue.length },
           { key: "stock", label: "Stock & Batches", icon: "bi-box-seam", badge: balances.length },
           { key: "po", label: "Purchase Orders", icon: "bi-receipt", badge: purchaseOrders.length },
-          { key: "medicines", label: "Medicines & Categories", icon: "bi-journal-medical", badge: medicines.length },
+          { key: "medicines", label: "Medicines", icon: "bi-journal-medical", badge: medicines.length },
+          { key: "categories", label: "Medicine Categories", icon: "bi-tags", badge: categories.length },
           { key: "suppliers", label: "Suppliers", icon: "bi-truck", badge: suppliers.length },
         ]}
       />
@@ -820,6 +1112,121 @@ export default function PharmacyPage() {
         <TabPanel prefix="pharmacy" tabKey={tab}>
           {tab === "dispensing" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+              <section className="card">
+                <div className="card-head">
+                  <div>
+                    <h2>Doctor Prescription Queue</h2>
+                    <p>Submitted prescriptions ready for partial or full FEFO dispensing.</p>
+                  </div>
+                  <select
+                    className="select"
+                    aria-label="Filter prescription queue"
+                    value={rxStatusFilter}
+                    onChange={(e) => setRxStatusFilter(e.target.value)}
+                  >
+                    <option value="active">Pending &amp; Partially Dispensed</option>
+                    <option value="Pending">Pending only</option>
+                    <option value="Partially Dispensed">Partially Dispensed only</option>
+                    <option value="Dispensed">Dispensed</option>
+                    <option value="Cancelled">Cancelled</option>
+                    <option value="all">All prescriptions</option>
+                  </select>
+                </div>
+                {filteredRxQueue.length === 0 ? (
+                  <EmptyState icon="bi-prescription2" title="No prescriptions in queue">
+                    Medications prescribed by doctors during consultations appear here automatically.
+                  </EmptyState>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                    {filteredRxQueue.map((rx) => {
+                      const canDispense = ["Issued", "Partially Dispensed"].includes(rx.status);
+                      const fulfillment = rx.fulfillment_status || rx.status;
+                      return (
+                        <div key={rx.id} className="subcard">
+                          <div className="card-head" style={{ marginBottom: 10 }}>
+                            <div>
+                              <strong>{rx.prescription_number}</strong>
+                              {" · "}
+                              <span>{rx.patient_name || "Patient"}</span>
+                              {rx.patient_business_id ? ` (${rx.patient_business_id})` : ""}
+                              <span className="cell-sub">
+                                Visit: <strong>{rx.visit_id || "—"}</strong>
+                                {" · "}Prescribing Doctor: <strong>{rx.doctor_name || "—"}</strong>
+                                {" · "}Issued: {formatDateTime(rx.issued_at || rx.created_at)}
+                              </span>
+                            </div>
+                            <div className="row-actions">
+                              {rx.visit_priority === "Emergency" && <StatusBadge value="Emergency" />}
+                              <StatusBadge value={fulfillment} />
+                              {canDispense && (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => {
+                                    setDispenseTargetRx(rx);
+                                    setDispenseOpen(true);
+                                  }}
+                                >
+                                  <i className="bi bi-capsule" /> Dispense
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {rx.notes && (
+                            <p className="cell-sub" style={{ marginBottom: 8 }}>
+                              <strong>Prescription Notes:</strong> {rx.notes}
+                            </p>
+                          )}
+                          <div className="table-wrap" role="region" aria-label={`Medications for ${rx.prescription_number}`} tabIndex={0}>
+                            <table className="table-compact" aria-label={`Medications for ${rx.prescription_number}`}>
+                              <thead>
+                                <tr>
+                                  <th scope="col">Medication</th>
+                                  <th scope="col">Strength</th>
+                                  <th scope="col">Dosage</th>
+                                  <th scope="col">Route</th>
+                                  <th scope="col">Frequency</th>
+                                  <th scope="col">Duration</th>
+                                  <th scope="col">Prescribed</th>
+                                  <th scope="col">Dispensed</th>
+                                  <th scope="col">Remaining</th>
+                                  <th scope="col">Available Stock</th>
+                                  <th scope="col">Instructions</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(rx.items || []).map((item) => {
+                                  const rem = Number(
+                                    item.remaining_quantity ?? Number(item.quantity) - Number(item.dispensed_quantity || 0),
+                                  );
+                                  const avail = Number(item.available_quantity ?? 0);
+                                  return (
+                                    <tr key={item.id}>
+                                      <th scope="row" className="cell-strong">
+                                        {item.medicine_name || item.generic_name || medLabel(item.medicine_id)}
+                                      </th>
+                                      <td>{item.strength || "—"}</td>
+                                      <td>{item.dosage}</td>
+                                      <td>{item.route || "—"}</td>
+                                      <td>{item.frequency}</td>
+                                      <td>{item.duration_days ? `${item.duration_days} days` : "—"}</td>
+                                      <td className="cell-strong">{formatDecimal(item.quantity)} {item.unit_of_measure}</td>
+                                      <td>{formatDecimal(item.dispensed_quantity)}</td>
+                                      <td>{formatDecimal(rem)}</td>
+                                      <td>{formatDecimal(avail)} {item.unit_of_measure}</td>
+                                      <td>{item.instructions || "—"}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
               <section className="card">
                 <div className="card-head">
                   <div>
@@ -879,12 +1286,17 @@ export default function PharmacyPage() {
                 ) : (
                   <div className="table-wrap" role="region" aria-label="Pharmacy dispensing history" tabIndex={0}>
                     <table aria-label="Pharmacy dispensing history">
-                      <thead><tr><th scope="col">Dispensing #</th><th scope="col">Prescription ID</th><th scope="col">Items</th><th scope="col">Dispensed At</th><th scope="col">Notes</th><th scope="col">Actions</th></tr></thead>
+                      <thead><tr><th scope="col">Dispensing #</th><th scope="col">Prescription / Visit</th><th scope="col">Patient</th><th scope="col">Dispensing Staff</th><th scope="col">Items</th><th scope="col">Dispensed At</th><th scope="col">Notes</th><th scope="col">Actions</th></tr></thead>
                       <tbody>
                         {dispensings.map((d) => (
                           <tr key={d.id}>
                             <th scope="row" className="cell-strong">{d.dispensing_number}</th>
-                            <td>#{d.prescription_id}</td>
+                            <td>
+                              <span className="cell-strong">{d.prescription_number || `#${d.prescription_id}`}</span>
+                              {d.visit_id && <span className="cell-sub">{d.visit_id}</span>}
+                            </td>
+                            <td>{d.patient_name || "—"}</td>
+                            <td>{d.dispensed_by_name || `Staff #${d.dispensed_by_user_id}`}</td>
                             <td>{d.items.length}</td>
                             <td>{formatDateTime(d.dispensed_at)}</td>
                             <td>{d.notes || "—"}</td>
@@ -1041,63 +1453,204 @@ export default function PharmacyPage() {
           )}
 
           {tab === "medicines" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-              <section className="card">
-                <div className="card-head">
-                  <div><h2>Medicines Catalog</h2><p>Manage active and inactive pharmacy medicines.</p></div>
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2>Medicines Catalog</h2>
+                  <p>Search and filter pharmacy medicines by category, generic/brand name, or status.</p>
+                </div>
+                <div className="row-actions">
+                  <button type="button" className="btn btn-light btn-sm" onClick={() => setTab("categories")}>
+                    <i className="bi bi-tags" /> Manage Categories
+                  </button>
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => setMedModal({ open: true, med: null })}>
                     <i className="bi bi-plus-lg" /> Add Medicine
                   </button>
                 </div>
-                {medicines.length === 0 ? (
-                  <EmptyState icon="bi-journal-medical" title="No medicines defined" />
-                ) : (
-                  <div className="table-wrap" role="region" aria-label="Pharmacy medicines catalog" tabIndex={0}>
-                    <table aria-label="Pharmacy medicines catalog">
-                      <thead><tr><th scope="col">ID / Code</th><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Form / UoM</th><th scope="col">Price</th><th scope="col">Reorder</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
-                      <tbody>
-                        {medicines.map((m) => (
+              </div>
+
+              <div className="toolbar">
+                <div className="input-icon">
+                  <i className="bi bi-search" aria-hidden="true" />
+                  <input
+                    className="input"
+                    placeholder="Search code, medicine name, or category..."
+                    aria-label="Search medicines"
+                    value={medSearch}
+                    onChange={(e) => setMedSearch(e.target.value)}
+                  />
+                </div>
+                <select
+                  className="select"
+                  aria-label="Filter medicines by category"
+                  value={medCategoryFilter}
+                  onChange={(e) => setMedCategoryFilter(e.target.value)}
+                >
+                  <option value="">All categories</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}{!c.is_active ? " (Inactive)" : ""}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="select"
+                  aria-label="Filter medicines by status"
+                  value={medStatusFilter}
+                  onChange={(e) => setMedStatusFilter(e.target.value)}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="active">Active only</option>
+                  <option value="inactive">Inactive only</option>
+                </select>
+              </div>
+
+              {medicines.length === 0 ? (
+                <EmptyState icon="bi-journal-medical" title="No medicines defined">
+                  Register medicines and assign each to an active category.
+                </EmptyState>
+              ) : filteredMedicines.length === 0 ? (
+                <EmptyState icon="bi-search" title="No medicines match filters">
+                  Adjust your search query or category filter.
+                </EmptyState>
+              ) : (
+                <div className="table-wrap" role="region" aria-label="Pharmacy medicines catalog" tabIndex={0}>
+                  <table aria-label="Pharmacy medicines catalog">
+                    <thead><tr><th scope="col">ID / Code</th><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Form / UoM</th><th scope="col">Price</th><th scope="col">Reorder</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                      {filteredMedicines.map((m) => {
+                        const catObj = catById.get(m.category_id);
+                        const catName = resolveCategoryName(m);
+                        const catInactive = catObj && !catObj.is_active;
+                        return (
                           <tr key={m.id}>
                             <th scope="row"><span className="cell-strong">{m.medicine_code}</span><span className="cell-sub">ID #{m.id}</span></th>
                             <td><span className="cell-strong">{m.generic_name}</span><span className="cell-sub">{m.brand_name || "Generic"} {m.strength || ""}</span></td>
-                            <td>{catById.get(m.category_id)?.name || `#${m.category_id}`}</td>
+                            <td>
+                              <span>{catName}</span>
+                              {catInactive && <span className="cell-sub">Inactive category</span>}
+                            </td>
                             <td>{m.dosage_form} · {m.unit_of_measure}</td>
                             <td>{formatCurrency(m.selling_price)}</td>
                             <td>{m.reorder_level}</td>
                             <td><StatusBadge value={m.is_active ? "Active" : "Inactive"} /></td>
-                            <td><IconButton icon="bi-pencil" title="Edit medicine" onClick={() => setMedModal({ open: true, med: m })} /></td>
+                            <td><IconButton icon="bi-pencil" title={`Edit medicine ${m.medicine_code}`} onClick={() => setMedModal({ open: true, med: m })} /></td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-
-              <section className="card">
-                <div className="card-head">
-                  <div><h2>Medicine Categories</h2></div>
-                  <button type="button" className="btn btn-light btn-sm" onClick={() => setCatModal({ open: true, cat: null })}>
-                    <i className="bi bi-plus-lg" /> Add Category
-                  </button>
-                </div>
-                <div className="table-wrap" role="region" aria-label="Medicine categories" tabIndex={0}>
-                  <table className="table-compact" aria-label="Medicine categories">
-                    <thead><tr><th scope="col">Name</th><th scope="col">Description</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
-                    <tbody>
-                      {categories.map((c) => (
-                        <tr key={c.id}>
-                          <th scope="row" className="cell-strong">{c.name}</th>
-                          <td>{c.description || "—"}</td>
-                          <td><StatusBadge value={c.is_active ? "Active" : "Inactive"} /></td>
-                          <td><IconButton icon="bi-pencil" title="Edit category" onClick={() => setCatModal({ open: true, cat: c })} /></td>
-                        </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
-              </section>
-            </div>
+              )}
+            </section>
+          )}
+
+          {tab === "categories" && (
+            <section className="card">
+              <div className="card-head">
+                <div>
+                  <h2>Medicine Categories</h2>
+                  <p>Manage therapeutic categories used to classify and filter pharmacy medicines.</p>
+                </div>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setCatModal({ open: true, cat: null })}>
+                  <i className="bi bi-plus-lg" /> Add Category
+                </button>
+              </div>
+
+              <div className="toolbar">
+                <div className="input-icon">
+                  <i className="bi bi-search" aria-hidden="true" />
+                  <input
+                    className="input"
+                    placeholder="Search categories by name or description..."
+                    aria-label="Search medicine categories"
+                    value={catSearch}
+                    onChange={(e) => setCatSearch(e.target.value)}
+                  />
+                </div>
+                <select
+                  className="select"
+                  aria-label="Filter category status"
+                  value={catStatusFilter}
+                  onChange={(e) => setCatStatusFilter(e.target.value)}
+                >
+                  <option value="all">All statuses ({categories.length})</option>
+                  <option value="active">Active ({categories.filter((c) => c.is_active).length})</option>
+                  <option value="inactive">Inactive ({categories.filter((c) => !c.is_active).length})</option>
+                </select>
+              </div>
+
+              {categories.length === 0 ? (
+                <EmptyState icon="bi-tags" title="No medicine categories found">
+                  Add a medicine category to start organizing pharmacy inventory.
+                </EmptyState>
+              ) : filteredCategories.length === 0 ? (
+                <EmptyState icon="bi-search" title="No categories match your search">
+                  Try a different category name or status filter.
+                </EmptyState>
+              ) : (
+                <div className="table-wrap" role="region" aria-label="Medicine categories" tabIndex={0}>
+                  <table aria-label="Medicine categories">
+                    <thead>
+                      <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Description</th>
+                        <th scope="col">Medicines</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredCategories.map((c) => {
+                        const linkedCount = medCountByCatId.get(c.id) || 0;
+                        return (
+                          <tr key={c.id}>
+                            <th scope="row" className="cell-strong">{c.name}</th>
+                            <td>{c.description || "—"}</td>
+                            <td>{linkedCount}</td>
+                            <td><StatusBadge value={c.is_active ? "Active" : "Inactive"} /></td>
+                            <td>
+                              <div className="row-actions">
+                                <IconButton
+                                  icon="bi-pencil"
+                                  title={`Edit category ${c.name}`}
+                                  onClick={() => setCatModal({ open: true, cat: c })}
+                                />
+                                {c.is_active ? (
+                                  <button
+                                    type="button"
+                                    className="btn btn-light btn-sm"
+                                    aria-label={`Deactivate category ${c.name}`}
+                                    onClick={() => {
+                                      setCatToggleError("");
+                                      setCatStatusToggle({ category: c, nextActive: false });
+                                    }}
+                                  >
+                                    Deactivate
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn btn-light btn-sm"
+                                    aria-label={`Activate category ${c.name}`}
+                                    onClick={() => {
+                                      setCatToggleError("");
+                                      setCatStatusToggle({ category: c, nextActive: true });
+                                    }}
+                                  >
+                                    Activate
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           )}
 
           {tab === "suppliers" && (
@@ -1136,9 +1689,14 @@ export default function PharmacyPage() {
 
       {dispenseOpen && (
         <DispenseModal
-          onClose={() => setDispenseOpen(false)}
+          initialPrescription={dispenseTargetRx}
+          onClose={() => {
+            setDispenseOpen(false);
+            setDispenseTargetRx(null);
+          }}
           onSaved={async (msg) => {
             setDispenseOpen(false);
+            setDispenseTargetRx(null);
             toast.success(msg);
             await loadAll();
           }}
@@ -1148,19 +1706,19 @@ export default function PharmacyPage() {
       {dispenseDetail && (
         <Modal
           title={`Dispensing ${dispenseDetail.dispensing_number}`}
-          subtitle={`Prescription #${dispenseDetail.prescription_id} · ${formatDateTime(dispenseDetail.dispensed_at)}`}
-          size="md"
+          subtitle={`${dispenseDetail.prescription_number || `Prescription #${dispenseDetail.prescription_id}`}${dispenseDetail.dispensed_by_name ? ` · Dispensed by ${dispenseDetail.dispensed_by_name}` : ""} · ${formatDateTime(dispenseDetail.dispensed_at)}`}
+          size="lg"
           onClose={() => setDispenseDetail(null)}
           footer={<button type="button" className="btn btn-light" onClick={() => setDispenseDetail(null)}>Close</button>}
         >
           <div className="table-wrap" role="region" aria-label={`Dispensed items for ${dispenseDetail.dispensing_number}`} tabIndex={0}>
             <table className="table-compact" aria-label={`Dispensed items for ${dispenseDetail.dispensing_number}`}>
-              <thead><tr><th scope="col">Prescription Item #</th><th scope="col">Stock Batch #</th><th scope="col">Quantity</th><th scope="col">Unit</th></tr></thead>
+              <thead><tr><th scope="col">Medication / Item</th><th scope="col">Stock Batch</th><th scope="col">Quantity</th><th scope="col">Unit</th></tr></thead>
               <tbody>
                 {dispenseDetail.items.map((i) => (
                   <tr key={i.id}>
-                    <th scope="row" className="cell-strong">#{i.prescription_item_id}</th>
-                    <td>Batch #{i.stock_batch_id}</td>
+                    <th scope="row" className="cell-strong">{i.medicine_name || `Item #${i.prescription_item_id}`}</th>
+                    <td>{i.batch_number || `Batch #${i.stock_batch_id}`}</td>
                     <td className="cell-strong">{formatDecimal(i.quantity)}</td>
                     <td>{i.unit_of_measure}</td>
                   </tr>
@@ -1244,6 +1802,32 @@ export default function PharmacyPage() {
             setCatModal({ open: false, cat: null });
             toast.success(msg);
             await loadAll();
+          }}
+        />
+      )}
+
+      {catStatusToggle && (
+        <ConfirmDialog
+          title={
+            catStatusToggle.nextActive
+              ? `Activate "${catStatusToggle.category.name}"?`
+              : `Deactivate "${catStatusToggle.category.name}"?`
+          }
+          message={
+            catStatusToggle.nextActive
+              ? `Reactivating "${catStatusToggle.category.name}" will make it selectable when adding or editing medicines.`
+              : `Deactivating "${catStatusToggle.category.name}" hides it from new medicine registrations while preserving all existing medicines linked to this category.`
+          }
+          confirmLabel={catStatusToggle.nextActive ? "Activate Category" : "Deactivate Category"}
+          danger={!catStatusToggle.nextActive}
+          busy={catToggleBusy}
+          error={catToggleError}
+          onConfirm={confirmCategoryStatusChange}
+          onCancel={() => {
+            if (!catToggleBusy) {
+              setCatStatusToggle(null);
+              setCatToggleError("");
+            }
           }}
         />
       )}

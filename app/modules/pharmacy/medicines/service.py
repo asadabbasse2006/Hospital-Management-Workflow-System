@@ -1,9 +1,12 @@
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-from app.db.models import Medicine, MedicineCategory
+from app.db.models import Medicine, MedicineCategory, User
+from app.modules.audit import service as audit
 from app.modules.pharmacy.medicines import repository
 from app.modules.pharmacy.medicines.schemas import (
     MedicineCategoryCreate,
@@ -12,10 +15,29 @@ from app.modules.pharmacy.medicines.schemas import (
     MedicineUpdate,
 )
 
+INITIAL_MEDICINE_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("Analgesics", "Pain relief and fever medicines."),
+    ("Antibiotics", "Medicines used to treat bacterial infections."),
+    ("Antihistamines", "Allergy-related medicines."),
+    ("Antidiabetics", "Diabetes management medicines."),
+    ("Antihypertensives", "Blood pressure management medicines."),
+    ("Cardiovascular", "Heart and circulatory system medicines."),
+    ("Gastrointestinal", "Digestive system medicines."),
+    ("Respiratory", "Respiratory system medicines."),
+    ("Antifungals", "Fungal infection treatments."),
+    ("Antivirals", "Viral infection treatments."),
+    ("Dermatological", "Skin-related medicines."),
+    ("Vitamins & Supplements", "Vitamins and nutritional supplements."),
+    ("Electrolytes", "Electrolyte replacement products."),
+    ("Antiseptics & Disinfectants", "Infection prevention products."),
+    ("Other", "Medicines that do not fit existing categories."),
+)
+
 
 # -------------------------
 # Helper Functions
 # -------------------------
+
 
 def _save_record(db: Session, record):
     try:
@@ -33,6 +55,8 @@ def _save_record(db: Session, record):
 def _validate_category(
     db: Session,
     category_id: int,
+    *,
+    require_active: bool = True,
 ) -> MedicineCategory:
     category = repository.get_category_by_id(db, category_id)
 
@@ -42,7 +66,7 @@ def _validate_category(
             detail="Medicine category not found.",
         )
 
-    if not category.is_active:
+    if require_active and not category.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot assign a medicine to an inactive category.",
@@ -51,15 +75,76 @@ def _validate_category(
     return category
 
 
+def _record_category_audit(
+    db: Session,
+    *,
+    action: str,
+    actor_user_id: int | None,
+    category: MedicineCategory,
+    details: dict,
+) -> None:
+    if actor_user_id is None:
+        return
+    actor = db.get(User, actor_user_id)
+    if actor is None:
+        return
+    audit.record(
+        db,
+        action=action,
+        actor=actor,
+        entity_type="medicine_category",
+        entity_id=str(category.id),
+        details=details,
+    )
+
+
+# -------------------------
+# Medicine Category Seeding
+# -------------------------
+
+
+def seed_initial_medicine_categories(
+    db: Session,
+    *,
+    commit: bool = True,
+) -> list[MedicineCategory]:
+    """Idempotently seed the 15 standard hospital medicine categories."""
+    existing_rows = db.scalars(select(MedicineCategory)).all()
+    existing_by_lower = {
+        " ".join(row.name.strip().split()).lower(): row
+        for row in existing_rows
+    }
+
+    for name, description in INITIAL_MEDICINE_CATEGORIES:
+        normalized = " ".join(name.strip().split()).lower()
+        if normalized not in existing_by_lower:
+            cat = MedicineCategory(
+                name=name,
+                description=description,
+                is_active=True,
+            )
+            db.add(cat)
+            existing_by_lower[normalized] = cat
+
+    db.flush()
+    if commit:
+        db.commit()
+
+    return repository.list_categories(db, include_inactive=True)
+
+
 # -------------------------
 # Medicine Category Services
 # -------------------------
 
+
 def create_category(
     db: Session,
     data: MedicineCategoryCreate,
+    *,
+    actor_user_id: int | None = None,
 ) -> MedicineCategory:
-    name = data.name.strip()
+    name = " ".join(data.name.strip().split())
 
     if repository.get_category_by_name(db, name):
         raise HTTPException(
@@ -73,14 +158,26 @@ def create_category(
     )
 
     repository.create_category(db, category)
+    _record_category_audit(
+        db,
+        action=audit.PHARMACY_CATEGORY_CREATED,
+        actor_user_id=actor_user_id,
+        category=category,
+        details={"name": category.name, "is_active": True},
+    )
     return _save_record(db, category)
 
 
 def list_categories(
     db: Session,
     include_inactive: bool = False,
+    search: str | None = None,
 ) -> list[MedicineCategory]:
-    return repository.list_categories(db, include_inactive)
+    return repository.list_categories(
+        db,
+        include_inactive=include_inactive,
+        search=search,
+    )
 
 
 def get_category(
@@ -102,6 +199,8 @@ def update_category(
     db: Session,
     category_id: int,
     data: MedicineCategoryUpdate,
+    *,
+    actor_user_id: int | None = None,
 ) -> MedicineCategory:
     category = get_category(db, category_id)
     updates = data.model_dump(exclude_unset=True)
@@ -114,7 +213,7 @@ def update_category(
             )
 
     if "name" in updates and updates["name"] is not None:
-        updates["name"] = updates["name"].strip()
+        updates["name"] = " ".join(updates["name"].strip().split())
 
         existing = repository.get_category_by_name(
             db, updates["name"]
@@ -129,12 +228,48 @@ def update_category(
     for field, value in updates.items():
         setattr(category, field, value)
 
+    category.updated_at = datetime.now(timezone.utc)
+    db.flush()
+
+    _record_category_audit(
+        db,
+        action=audit.PHARMACY_CATEGORY_UPDATED,
+        actor_user_id=actor_user_id,
+        category=category,
+        details={
+            "updated_fields": sorted(updates.keys()),
+            "is_active": category.is_active,
+        },
+    )
+    return _save_record(db, category)
+
+
+def deactivate_category(
+    db: Session,
+    category_id: int,
+    *,
+    actor_user_id: int | None = None,
+) -> MedicineCategory:
+    """Soft-deactivate a category safely without removing historical links."""
+    category = get_category(db, category_id)
+    category.is_active = False
+    category.updated_at = datetime.now(timezone.utc)
+    db.flush()
+
+    _record_category_audit(
+        db,
+        action=audit.PHARMACY_CATEGORY_DEACTIVATED,
+        actor_user_id=actor_user_id,
+        category=category,
+        details={"name": category.name, "is_active": False},
+    )
     return _save_record(db, category)
 
 
 # -------------------------
 # Medicine Services
 # -------------------------
+
 
 def create_medicine(
     db: Session,
@@ -148,7 +283,7 @@ def create_medicine(
             detail="Medicine code already exists.",
         )
 
-    _validate_category(db, data.category_id)
+    _validate_category(db, data.category_id, require_active=True)
 
     medicine = Medicine(
         medicine_code=medicine_code,
@@ -165,7 +300,8 @@ def create_medicine(
     )
 
     repository.create_medicine(db, medicine)
-    return _save_record(db, medicine)
+    saved = _save_record(db, medicine)
+    return repository.get_medicine_by_id(db, saved.id) or saved
 
 
 def list_medicines(
@@ -241,7 +377,12 @@ def update_medicine(
             )
 
     if "category_id" in updates:
-        _validate_category(db, updates["category_id"])
+        changing_category = updates["category_id"] != medicine.category_id
+        _validate_category(
+            db,
+            updates["category_id"],
+            require_active=changing_category,
+        )
 
     for field in ("generic_name", "dosage_form", "unit_of_measure"):
         if field in updates:
@@ -250,4 +391,5 @@ def update_medicine(
     for field, value in updates.items():
         setattr(medicine, field, value)
 
-    return _save_record(db, medicine)
+    saved = _save_record(db, medicine)
+    return repository.get_medicine_by_id(db, saved.id) or saved

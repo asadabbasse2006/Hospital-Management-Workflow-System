@@ -3,18 +3,33 @@ import os
 
 from dotenv import load_dotenv
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session, sessionmaker
 
 load_dotenv()
 
-from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
-from sqlalchemy.orm import Session
+# Ensure app.core.config.settings, app.db.session.engine, and SessionLocal
+# bind exclusively to TEST_DATABASE_URL (never to primary DATABASE_URL) when
+# running pytest directly from the CLI.
+_configured_test_url = os.getenv("TEST_DATABASE_URL")
+if _configured_test_url:
+    try:
+        _parsed_test_url = make_url(_configured_test_url)
+    except Exception:
+        _parsed_test_url = None
+    if (
+        _parsed_test_url is not None
+        and "test" in (_parsed_test_url.database or "").lower()
+    ):
+        os.environ["DATABASE_URL"] = _configured_test_url
 
 from app.db.base import Base
 
 # Import models so all tables are registered with Base.metadata.
 from app.db import models as core_models  # noqa: F401
 from app.db import laboratory_models as lab_models  # noqa: F401
+from app.db import session as db_session_module
 
 
 @pytest.fixture(scope="session")
@@ -62,11 +77,12 @@ def test_engine():
 
         yield engine
     finally:
+        db_session_module.engine.dispose()
         engine.dispose()
 
 
 @pytest.fixture
-def db(test_engine):
+def db(test_engine, monkeypatch):
     connection = test_engine.connect()
     transaction = connection.begin()
     session = Session(
@@ -75,8 +91,31 @@ def db(test_engine):
         expire_on_commit=False,
         join_transaction_mode="create_savepoint",
     )
+    monkeypatch.setattr(
+        db_session_module,
+        "SessionLocal",
+        sessionmaker(
+            bind=connection,
+            autoflush=False,
+            autocommit=False,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        ),
+    )
 
     try:
+        # Keep migration-seeded default categories intact in hospital_pytest while
+        # giving each unit test an isolated baseline inside its rolled-back savepoint.
+        from sqlalchemy import text
+
+        session.execute(
+            text(
+                "DELETE FROM medicine_categories "
+                "WHERE NOT EXISTS ("
+                "  SELECT 1 FROM medicines WHERE medicines.category_id = medicine_categories.id"
+                ")"
+            )
+        )
         yield session
     finally:
         session.close()

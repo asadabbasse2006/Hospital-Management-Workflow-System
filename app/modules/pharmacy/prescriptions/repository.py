@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.ids import yearly_code
@@ -135,6 +135,7 @@ def create_prescription_item(
     prescription_id: int,
     medicine: Medicine,
     dosage: str,
+    dosage_unit: str | None = None,
     route: str | None,
     frequency: str,
     duration_days: int | None,
@@ -142,10 +143,11 @@ def create_prescription_item(
     instructions: str | None,
 ) -> PrescriptionItem:
     """Add a medicine item and snapshot its unit of measure."""
+    unit = (dosage_unit or medicine.unit_of_measure).strip()
     item = PrescriptionItem(
         prescription_id=prescription_id,
         medicine_id=medicine.id,
-        unit_of_measure=medicine.unit_of_measure,
+        unit_of_measure=unit,
         dosage=dosage,
         route=route,
         frequency=frequency,
@@ -159,6 +161,32 @@ def create_prescription_item(
     db.flush()
 
     return item
+
+
+def list_active_formulary_medicines(
+    db: Session,
+    *,
+    search: str | None = None,
+    limit: int = 100,
+) -> list[Medicine]:
+    """Return active medicines ordered alphabetically for clinical prescribing."""
+    statement = select(Medicine).where(Medicine.is_active.is_(True))
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        statement = statement.where(
+            or_(
+                Medicine.generic_name.ilike(pattern),
+                Medicine.brand_name.ilike(pattern),
+                Medicine.medicine_code.ilike(pattern),
+                Medicine.strength.ilike(pattern),
+            )
+        )
+    statement = statement.order_by(
+        Medicine.generic_name.asc(),
+        Medicine.strength.asc(),
+        Medicine.id.asc(),
+    ).limit(limit)
+    return list(db.scalars(statement).all())
 
 
 def get_consultation_by_id(

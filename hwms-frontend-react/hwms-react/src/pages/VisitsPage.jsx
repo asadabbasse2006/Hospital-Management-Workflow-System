@@ -16,6 +16,7 @@ import {
 } from "../components/ui";
 import { allowedVisitTransitions, ROLES } from "../config";
 import { formatDateTime } from "../lib/format";
+import { PrintVisitSlipModal } from "./PrintingPage";
 
 const PAGE_SIZE = 15;
 import { paginate } from "../lib/pagination";
@@ -105,9 +106,11 @@ export default function VisitsPage() {
   const [filters, setFilters] = useState({ q: "", status: "", priority: "", doctor_id: "" });
   const [page, setPage] = useState(1);
   const [detailVisit, setDetailVisit] = useState(null);
+  const [slipVisit, setSlipVisit] = useState(null);
   const [transitionVisit, setTransitionVisit] = useState(null);
 
   const canFilterDoctors = [ROLES.ADMIN, ROLES.RECEPTIONIST].includes(user.role);
+  const canViewSlip = [ROLES.ADMIN, ROLES.DOCTOR, ROLES.PHARMACY, ROLES.PRINTING].includes(user.role);
   const statusChoices = ROLE_STAGE_STATUSES[user.role] || ALL_VISIT_STATUSES;
 
   const load = useCallback(async () => {
@@ -248,6 +251,9 @@ export default function VisitsPage() {
                       <td>
                         <div className="row-actions">
                           <IconButton icon="bi-clock-history" title="View details & history" onClick={() => setDetailVisit(v)} />
+                          {canViewSlip && (
+                            <IconButton icon="bi-printer" title="Open printable slip" onClick={() => setSlipVisit(v)} />
+                          )}
                           {targets.length > 0 && (
                             <IconButton
                               icon="bi-arrow-left-right"
@@ -269,6 +275,18 @@ export default function VisitsPage() {
 
       {detailVisit && (
         <VisitDetailModal visit={detailVisit} onClose={() => setDetailVisit(null)} />
+      )}
+
+      {slipVisit && (
+        <PrintVisitSlipModal
+          visit={slipVisit}
+          onClose={() => setSlipVisit(null)}
+          onCompleted={async (msg) => {
+            setSlipVisit(null);
+            toast.success(msg);
+            await load();
+          }}
+        />
       )}
 
       {transitionVisit && (

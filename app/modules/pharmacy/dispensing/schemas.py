@@ -1,4 +1,3 @@
-
 from datetime import datetime
 from decimal import Decimal
 
@@ -11,6 +10,8 @@ from pydantic import (
 
 
 class DispensingItemCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     prescription_item_id: int = Field(gt=0)
 
     quantity: Decimal = Field(
@@ -21,6 +22,8 @@ class DispensingItemCreate(BaseModel):
 
 
 class DispensingCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     prescription_id: int = Field(gt=0)
 
     items: list[DispensingItemCreate] = Field(
@@ -67,7 +70,9 @@ class DispensingItemRead(BaseModel):
     id: int
     dispensing_id: int
     prescription_item_id: int
+    medicine_name: str | None = None
     stock_batch_id: int
+    batch_number: str | None = None
     quantity: Decimal
     unit_of_measure: str
     created_at: datetime
@@ -79,7 +84,11 @@ class DispensingRead(BaseModel):
     id: int
     dispensing_number: str
     prescription_id: int
+    prescription_number: str | None = None
+    visit_id: str | None = None
+    patient_name: str | None = None
     dispensed_by_user_id: int
+    dispensed_by_name: str | None = None
     notes: str | None
     dispensed_at: datetime
     created_at: datetime

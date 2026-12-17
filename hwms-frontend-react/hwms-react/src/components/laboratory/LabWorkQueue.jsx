@@ -61,7 +61,9 @@ export default function LabWorkQueue({
                 <th scope="col">Order / Visit</th>
                 <th scope="col">Patient</th>
                 <th scope="col">Test</th>
-                <th scope="col">Specimen</th>
+                <th scope="col">Ordering Doctor</th>
+                <th scope="col">Priority</th>
+                <th scope="col">Instructions</th>
                 <th scope="col">Sample</th>
                 <th scope="col">Status</th>
                 <th scope="col">Ordered</th>
@@ -98,9 +100,11 @@ export default function LabWorkQueue({
                     </td>
                     <td>
                       <span className="cell-strong">{item.test_code}</span>
-                      <span className="cell-sub">{item.test_name}</span>
+                      <span className="cell-sub">{item.test_name}{item.specimen_type ? ` · ${item.specimen_type}` : ""}</span>
                     </td>
-                    <td>{item.specimen_type}</td>
+                    <td>{item.ordered_by_name || "—"}</td>
+                    <td><StatusBadge value={item.priority || "Routine"} /></td>
+                    <td>{item.instructions || "—"}</td>
                     <td>{item.sample_code || "—"}</td>
                     <td><StatusBadge value={item.status} /></td>
                     <td>{formatDateTime(item.ordered_at)}</td>

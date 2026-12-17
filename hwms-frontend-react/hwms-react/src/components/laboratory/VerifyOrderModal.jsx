@@ -74,7 +74,7 @@ export default function VerifyOrderModal({ orderId, onClose, onChanged }) {
   return (
     <Modal
       title={order ? `Verify Order ${order.order_code}` : "Verify Laboratory Order"}
-      subtitle={order ? `${order.patient_name} (${order.patient_id}) · Visit ${order.visit_id}` : ""}
+      subtitle={order ? `${order.patient_name} (${order.patient_id}) · Visit ${order.visit_id}${order.ordered_by_name ? ` · Ordered by ${order.ordered_by_name}` : ""}` : ""}
       size="xl"
       onClose={onClose}
       busy={busy}
@@ -105,9 +105,14 @@ export default function VerifyOrderModal({ orderId, onClose, onChanged }) {
               <div className="card-head" style={{ marginBottom: 8 }}>
                 <div>
                   <strong>{item.test_code} — {item.test_name}</strong>
-                  <span className="cell-sub">Specimen: {item.specimen_type} {item.sample_code ? `· Sample ${item.sample_code}` : ""}</span>
+                  <span className="cell-sub">
+                    Specimen: {item.specimen_type}
+                    {item.sample_code ? ` · Sample ${item.sample_code}` : ""}
+                    {item.instructions ? ` · Instructions: ${item.instructions}` : ""}
+                  </span>
                 </div>
                 <div className="row-actions">
+                  {item.priority && <StatusBadge value={item.priority} />}
                   <StatusBadge value={item.status} />
                   {item.status === "Pending Verification" && (
                     <button

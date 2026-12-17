@@ -24,6 +24,21 @@ describe("App routing", () => {
     expect(screen.getByText("404")).toBeInTheDocument();
   });
 
+  it("renders the public hospital homepage at '/' for anonymous visitors", async () => {
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: /compassionate, organized healthcare for every visit/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Page Not Found")).not.toBeInTheDocument();
+  });
+
   it("still resolves the public login route", async () => {
     render(
       <MemoryRouter initialEntries={["/login"]}>

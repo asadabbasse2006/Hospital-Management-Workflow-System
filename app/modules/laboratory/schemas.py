@@ -2,8 +2,9 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Money = Decimal
 
@@ -95,11 +96,30 @@ class LabTestUpdate(BaseModel):
 # ----------------------------------------------------------------- orders
 
 
+LabPriority = Literal["Routine", "Urgent", "STAT"]
+
+
+class LabOrderItemInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    test_id: int = Field(gt=0)
+    priority: LabPriority = "Routine"
+    instructions: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("instructions")
+    @classmethod
+    def clean_instructions(cls, value: str | None) -> str | None:
+        return _clean(value)
+
+
 class LabOrderCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     visit_id: str = Field(min_length=1, max_length=40)
-    test_ids: list[int] = Field(min_length=1, max_length=50)
+    test_ids: list[int] | None = Field(default=None, min_length=1, max_length=50)
+    items: list[LabOrderItemInput] | None = Field(
+        default=None, min_length=1, max_length=50
+    )
     clinical_notes: str | None = Field(default=None, max_length=5000)
 
     @field_validator("visit_id")
@@ -107,30 +127,72 @@ class LabOrderCreate(BaseModel):
     def strip_visit(cls, value: str) -> str:
         return value.strip()
 
-    @field_validator("test_ids")
-    @classmethod
-    def unique_positive_ids(cls, value: list[int]) -> list[int]:
+    @staticmethod
+    def unique_positive_ids(value: list[int]) -> list[int]:
         if any(v <= 0 for v in value):
             raise ValueError("Test ids must be positive.")
         if len(set(value)) != len(value):
             raise ValueError("A test can only be listed once per request.")
         return value
 
+    @field_validator("test_ids")
+    @classmethod
+    def validate_test_ids(cls, value: list[int] | None) -> list[int] | None:
+        if value is None:
+            return None
+        return cls.unique_positive_ids(value)
+
     @field_validator("clinical_notes")
     @classmethod
     def blank_notes(cls, value: str | None) -> str | None:
         return _clean(value)
 
+    @model_validator(mode="after")
+    def validate_selection(self) -> "LabOrderCreate":
+        if not self.items and not self.test_ids:
+            raise ValueError("Select at least one laboratory test.")
+        if self.items and self.test_ids:
+            raise ValueError("Provide either 'items' or 'test_ids', not both.")
+        if self.items:
+            cls_ids = [i.test_id for i in self.items]
+            self.unique_positive_ids(cls_ids)
+        return self
+
+    def resolved_items(self) -> list[LabOrderItemInput]:
+        if self.items:
+            return self.items
+        return [LabOrderItemInput(test_id=tid) for tid in (self.test_ids or [])]
+
 
 class LabItemsAdd(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    test_ids: list[int] = Field(min_length=1, max_length=50)
+    test_ids: list[int] | None = Field(default=None, min_length=1, max_length=50)
+    items: list[LabOrderItemInput] | None = Field(
+        default=None, min_length=1, max_length=50
+    )
 
     @field_validator("test_ids")
     @classmethod
-    def unique_positive_ids(cls, value: list[int]) -> list[int]:
+    def validate_test_ids(cls, value: list[int] | None) -> list[int] | None:
+        if value is None:
+            return None
         return LabOrderCreate.unique_positive_ids(value)
+
+    @model_validator(mode="after")
+    def validate_selection(self) -> "LabItemsAdd":
+        if not self.items and not self.test_ids:
+            raise ValueError("Select at least one laboratory test.")
+        if self.items and self.test_ids:
+            raise ValueError("Provide either 'items' or 'test_ids', not both.")
+        if self.items:
+            LabOrderCreate.unique_positive_ids([i.test_id for i in self.items])
+        return self
+
+    def resolved_items(self) -> list[LabOrderItemInput]:
+        if self.items:
+            return self.items
+        return [LabOrderItemInput(test_id=tid) for tid in (self.test_ids or [])]
 
 
 class LabItemCancel(BaseModel):
@@ -179,6 +241,8 @@ class LabItemRead(BaseModel):
     specimen_type: str
     department_id: int | None = None
     status: str
+    priority: str = "Routine"
+    instructions: str | None = None
     fee: Decimal
     estimated_tat_minutes: int | None = None
     sample_code: str | None = None
@@ -196,8 +260,11 @@ class LabOrderRead(BaseModel):
     order_id: int
     order_code: str
     visit_id: str
+    visit_priority: str = "Normal"
     patient_id: str
     patient_name: str
+    ordered_by_user_id: int | None = None
+    ordered_by_name: str | None = None
     clinical_notes: str | None = None
     created_at: datetime
     report_id: int | None = None
@@ -210,14 +277,19 @@ class LabQueueItem(BaseModel):
     order_id: int
     order_code: str
     visit_id: str
+    visit_priority: str = "Normal"
     patient_id: str
     patient_name: str
+    ordered_by_user_id: int | None = None
+    ordered_by_name: str | None = None
     test_id: int
     test_code: str
     test_name: str
     specimen_type: str
     department_id: int | None = None
     status: str
+    priority: str = "Routine"
+    instructions: str | None = None
     estimated_tat_minutes: int | None = None
     sample_code: str | None = None
     ordered_at: datetime

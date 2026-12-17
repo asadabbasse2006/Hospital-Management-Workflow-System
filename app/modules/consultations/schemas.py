@@ -1,7 +1,13 @@
-
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.modules.laboratory.schemas import LabOrderItemInput, LabOrderRead
+from app.modules.pharmacy.prescriptions.schemas import (
+    PrescriptionItemCreate,
+    PrescriptionRead,
+)
 
 
 class ConsultationFields(BaseModel):
@@ -44,6 +50,42 @@ class ConsultationUpdate(ConsultationFields):
         return self
 
 
+class ConsultationOrdersDraftRequest(ConsultationFields):
+    """Save clinical draft fields together with draft medication items."""
+
+    prescription_notes: str | None = Field(default=None, max_length=5000)
+    medications: list[PrescriptionItemCreate] = Field(
+        default_factory=list,
+        max_length=50,
+    )
+
+
+class ConsultationFinalizeRequest(ConsultationFields):
+    """Finalize clinical notes and submit optional medication and/or lab orders atomically."""
+
+    prescription_notes: str | None = Field(default=None, max_length=5000)
+    medications: list[PrescriptionItemCreate] = Field(
+        default_factory=list,
+        max_length=50,
+    )
+    lab_clinical_notes: str | None = Field(default=None, max_length=5000)
+    lab_tests: list[LabOrderItemInput] = Field(
+        default_factory=list,
+        max_length=50,
+    )
+    next_stage_when_no_orders: Literal["Printing", "Completed"] = "Printing"
+
+    @field_validator("lab_tests")
+    @classmethod
+    def unique_lab_tests(
+        cls, value: list[LabOrderItemInput]
+    ) -> list[LabOrderItemInput]:
+        test_ids = [item.test_id for item in value]
+        if len(test_ids) != len(set(test_ids)):
+            raise ValueError("A laboratory test can only be listed once per order.")
+        return value
+
+
 class ConsultationRead(BaseModel):
     """Consultation response returned by the API."""
 
@@ -64,3 +106,15 @@ class ConsultationRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None
+
+
+class ConsultationOrdersDraftResponse(BaseModel):
+    consultation: ConsultationRead
+    prescription: PrescriptionRead | None = None
+
+
+class ConsultationFinalizeResponse(BaseModel):
+    consultation: ConsultationRead
+    visit_status: str
+    prescription: PrescriptionRead | None = None
+    lab_order: LabOrderRead | None = None

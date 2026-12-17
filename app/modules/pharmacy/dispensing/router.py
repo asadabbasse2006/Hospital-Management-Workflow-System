@@ -1,21 +1,21 @@
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from app.db.session import get_db
 from app.modules.auth.dependencies import (
     get_current_user,
     require_csrf,
     require_roles,
 )
 from app.modules.auth.schemas import UserPublic
-from app.db.session import get_db
 from app.modules.pharmacy.dispensing import service
 from app.modules.pharmacy.dispensing.schemas import (
     DispensingCreate,
     DispensingRead,
 )
+from app.modules.pharmacy.prescriptions.schemas import PrescriptionRead
 
 
 router = APIRouter(
@@ -29,6 +29,27 @@ PharmacyStaff = Annotated[
     UserPublic,
     Depends(require_roles("Admin", "Pharmacy Assistant")),
 ]
+
+
+@router.get(
+    "/queue",
+    response_model=list[PrescriptionRead],
+)
+def read_prescription_queue(
+    _current_user: PharmacyStaff,
+    status_filter: str | None = Query(default=None, alias="status"),
+    visit_id: str | None = Query(default=None, max_length=40),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    return service.list_prescription_queue(
+        db,
+        status_filter=status_filter,
+        visit_business_id=visit_id,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(

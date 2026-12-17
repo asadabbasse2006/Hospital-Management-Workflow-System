@@ -1,23 +1,61 @@
-
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # -------------------------
 # Medicine Category Schemas
 # -------------------------
 
+
 class MedicineCategoryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=2, max_length=100)
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        cleaned = " ".join(value.strip().split())
+        if len(cleaned) < 2:
+            raise ValueError("Category name must be at least 2 non-whitespace characters.")
+        return cleaned
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 
 class MedicineCategoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str | None = Field(default=None, min_length=2, max_length=100)
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=500)
     is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_optional_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.strip().split())
+        if len(cleaned) < 2:
+            raise ValueError("Category name must be at least 2 non-whitespace characters.")
+        return cleaned
+
+    @field_validator("description")
+    @classmethod
+    def validate_optional_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
 
 
 class MedicineCategoryRead(BaseModel):
@@ -28,11 +66,13 @@ class MedicineCategoryRead(BaseModel):
     description: str | None
     is_active: bool
     created_at: datetime
+    updated_at: datetime | None = None
 
 
 # -------------------------
 # Medicine Schemas
 # -------------------------
+
 
 class MedicineCreate(BaseModel):
     medicine_code: str = Field(min_length=2, max_length=50)
@@ -101,6 +141,7 @@ class MedicineRead(BaseModel):
     generic_name: str
     brand_name: str | None
     category_id: int
+    category_name: str | None = None
     strength: str | None
     dosage_form: str
     manufacturer: str | None

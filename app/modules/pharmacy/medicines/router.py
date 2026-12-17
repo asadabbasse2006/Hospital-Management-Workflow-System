@@ -1,4 +1,3 @@
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
@@ -22,6 +21,7 @@ from app.modules.pharmacy.medicines.schemas import (
 from app.modules.pharmacy.medicines.service import (
     create_category,
     create_medicine,
+    deactivate_category,
     get_category,
     get_medicine,
     list_categories,
@@ -48,6 +48,7 @@ PharmacyStaff = Annotated[
 # Medicine Category Routes
 # -------------------------
 
+
 @router.post(
     "/categories",
     response_model=MedicineCategoryRead,
@@ -59,7 +60,11 @@ def create_new_category(
     current_user: PharmacyStaff,
     db: Session = Depends(get_db),
 ):
-    return create_category(db=db, data=data)
+    return create_category(
+        db=db,
+        data=data,
+        actor_user_id=current_user.id,
+    )
 
 
 @router.get(
@@ -69,11 +74,13 @@ def create_new_category(
 def read_categories(
     current_user: PharmacyStaff,
     include_inactive: bool = Query(default=False),
+    search: str | None = Query(default=None, min_length=1, max_length=100),
     db: Session = Depends(get_db),
 ):
     return list_categories(
         db=db,
         include_inactive=include_inactive,
+        search=search,
     )
 
 
@@ -92,6 +99,11 @@ def read_category(
     )
 
 
+@router.put(
+    "/categories/{category_id}",
+    response_model=MedicineCategoryRead,
+    dependencies=[Depends(require_csrf)],
+)
 @router.patch(
     "/categories/{category_id}",
     response_model=MedicineCategoryRead,
@@ -107,12 +119,31 @@ def update_existing_category(
         db=db,
         category_id=category_id,
         data=data,
+        actor_user_id=current_user.id,
+    )
+
+
+@router.delete(
+    "/categories/{category_id}",
+    response_model=MedicineCategoryRead,
+    dependencies=[Depends(require_csrf)],
+)
+def deactivate_existing_category(
+    category_id: int,
+    current_user: PharmacyStaff,
+    db: Session = Depends(get_db),
+):
+    return deactivate_category(
+        db=db,
+        category_id=category_id,
+        actor_user_id=current_user.id,
     )
 
 
 # -------------------------
 # Medicine Routes
 # -------------------------
+
 
 @router.post(
     "",

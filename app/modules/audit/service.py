@@ -29,6 +29,15 @@ LOGIN_LOCKED = "auth.account_locked"
 LOGOUT = "auth.logout"
 SESSION_IDLE_EXPIRED = "auth.session_idle_expired"
 PERMISSION_DENIED = "auth.permission_denied"
+TWO_FACTOR_CHALLENGE_SENT = "auth.2fa_challenge_sent"
+TWO_FACTOR_CHALLENGE_FAILED = "auth.2fa_failed"
+TWO_FACTOR_VERIFIED = "auth.2fa_verified"
+TWO_FACTOR_RESENT = "auth.2fa_resent"
+TWO_FACTOR_ENABLED = "auth.2fa_enabled"
+TWO_FACTOR_DISABLED = "auth.2fa_disabled"
+EMAIL_VERIFICATION_SENT = "auth.email_verification_sent"
+EMAIL_VERIFIED = "auth.email_verified"
+EMAIL_VERIFICATION_FAILED = "auth.email_verification_failed"
 USER_CREATED = "user.created"
 USER_UPDATED = "user.updated"
 USER_STATUS_CHANGED = "user.status_changed"
@@ -76,12 +85,16 @@ PHARMACY_PURCHASE_ORDER_CREATED = "pharmacy.purchase_order_created"
 PHARMACY_PURCHASE_ORDER_ORDERED = "pharmacy.purchase_order_ordered"
 PHARMACY_STOCK_RECEIVED = "pharmacy.stock_received"
 PHARMACY_STOCK_ADJUSTED = "pharmacy.stock_adjusted"
+PHARMACY_CATEGORY_CREATED = "pharmacy.category_created"
+PHARMACY_CATEGORY_UPDATED = "pharmacy.category_updated"
+PHARMACY_CATEGORY_DEACTIVATED = "pharmacy.category_deactivated"
 
 PHARMACY_PRESCRIPTION_CREATED = "pharmacy.prescription_created"
 PHARMACY_PRESCRIPTION_UPDATED = "pharmacy.prescription_updated"
 PHARMACY_PRESCRIPTION_ITEM_ADDED = "pharmacy.prescription_item_added"
 PHARMACY_PRESCRIPTION_ITEM_REMOVED = "pharmacy.prescription_item_removed"
 PHARMACY_PRESCRIPTION_ISSUED = "pharmacy.prescription_issued"
+PHARMACY_PRESCRIPTION_CANCELLED = "pharmacy.prescription_cancelled"
 
 PHARMACY_DISPENSING_CREATED = "pharmacy.dispensing_created"
 
@@ -93,6 +106,7 @@ _SENSITIVE_FRAGMENTS = (
     "secret",
     "csrf",
     "hash",
+    "otp",
     "cnic",
     "phone",
 )
