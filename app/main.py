@@ -8,12 +8,18 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from pathlib import Path
 
+from redis.exceptions import RedisError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.core.config import settings
+from app.core.email import validate_smtp_on_startup
 from app.core.logging import RequestContextMiddleware, configure_logging
-from app.core.rate_limit import limiter
+from app.core.rate_limit import (
+    check_rate_limit_storage,
+    limiter,
+    rate_limit_storage_exception_handler,
+)
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
@@ -40,6 +46,7 @@ from app.modules.dashboard.router import router as dashboard_router
 from app.db.session import engine
 
 configure_logging()
+validate_smtp_on_startup(settings)
 
 app = FastAPI(
     title="Hospital Management & Laboratory Workflow System",
@@ -58,12 +65,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-    ],
+    allow_origins=settings.cors_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -95,6 +97,10 @@ app.state.limiter = limiter
 app.add_exception_handler(
     RateLimitExceeded,
     _rate_limit_exceeded_handler,
+)
+app.add_exception_handler(
+    RedisError,
+    rate_limit_storage_exception_handler,
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -130,16 +136,25 @@ def readiness():
             detail="Database connection failed",
         ) from None
 
+    if not check_rate_limit_storage(app.state.limiter):
+        raise HTTPException(
+            status_code=503,
+            detail="Rate limit storage connection failed",
+        )
+
     return {
         "status": "ready",
         "database": database_name,
+        "rate_limit_storage": "ready",
     }
 
 
 # Serve the built React SPA only when a production build exists.
 if DIST_DIR.is_dir():
+    DIST_DIR_RESOLVED = DIST_DIR.resolve()
+    INDEX_HTML = DIST_DIR_RESOLVED / "index.html"
 
-    assets_dir = DIST_DIR / "assets"
+    assets_dir = DIST_DIR_RESOLVED / "assets"
 
     if assets_dir.is_dir():
         app.mount(
@@ -159,9 +174,12 @@ if DIST_DIR.is_dir():
                 detail="Endpoint not found",
             )
 
-        requested_file = DIST_DIR / full_path
+        if full_path:
+            requested_file = (DIST_DIR_RESOLVED / full_path).resolve()
+            if (
+                requested_file.is_relative_to(DIST_DIR_RESOLVED)
+                and requested_file.is_file()
+            ):
+                return FileResponse(requested_file)
 
-        if requested_file.is_file():
-            return FileResponse(requested_file)
-
-        return FileResponse(DIST_DIR / "index.html")
+        return FileResponse(INDEX_HTML)

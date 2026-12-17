@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fetchAll } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
 import AppShell from "../components/AppShell";
 import { useToast } from "../components/Toast";
 import {
@@ -12,35 +13,64 @@ import {
   StatCard,
   StatusBadge,
 } from "../components/ui";
-import { APP_NAME, APP_SUBTITLE } from "../config";
-import { formatDateTime } from "../lib/format";
+import { allowedVisitTransitions, APP_NAME, APP_SUBTITLE } from "../config";
+import { formatDateTime, formatDecimal } from "../lib/format";
 
-function PrintVisitSlipModal({ visit, onClose, onCompleted }) {
-  const [history, setHistory] = useState([]);
+export function PrintVisitSlipModal({ visit, onClose, onCompleted }) {
+  const { user } = useAuth();
+  const [slip, setSlip] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setError("");
-    api(`/visits/${encodeURIComponent(visit.visit_id)}/history`)
-      .then((rows) => setHistory(Array.isArray(rows) ? rows : []))
-      .catch((e) => { if (!e.redirecting) setError(e.message); })
-      .finally(() => setLoading(false));
+    api(`/visits/${encodeURIComponent(visit.visit_id)}/slip`)
+      .then((data) => {
+        if (!cancelled) setSlip(data || null);
+      })
+      .catch((e) => {
+        if (!cancelled && !e.redirecting) setError(e.message || "Unable to load printable visit slip.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [visit.visit_id]);
+
+  const effectiveVisit = slip?.visit || visit;
+  const history = Array.isArray(slip?.history) ? slip.history : [];
+  const prescriptions = Array.isArray(slip?.prescriptions) ? slip.prescriptions : [];
+  const labInvestigations = Array.isArray(slip?.lab_investigations) ? slip.lab_investigations : [];
+  const doctorNotes = slip?.doctor_notes || null;
+  const hasAnyNotes = Boolean(
+    doctorNotes &&
+      (doctorNotes.diagnosis ||
+        doctorNotes.treatment_plan ||
+        doctorNotes.follow_up_notes ||
+        doctorNotes.prescription_notes),
+  );
+
+  const roleAllowsComplete = user?.role
+    ? allowedVisitTransitions(effectiveVisit.status, user.role).includes("Completed")
+    : effectiveVisit.status !== "Completed";
+  const hasOutstandingWork = Boolean(slip?.has_outstanding_work);
 
   async function markCompleted() {
     setBusy(true);
     setError("");
     try {
-      await api(`/patients/visits/${encodeURIComponent(visit.visit_id)}/status`, {
+      await api(`/patients/visits/${encodeURIComponent(effectiveVisit.visit_id)}/status`, {
         method: "PATCH",
         body: { status: "Completed", reason: "Documents printed and dispatched" },
       });
       setConfirmComplete(false);
-      await onCompleted(`Visit ${visit.visit_id} marked Completed.`);
+      await onCompleted(`Visit ${effectiveVisit.visit_id} marked Completed.`);
     } catch (e) {
       if (!e.redirecting) setError(e.message);
       setBusy(false);
@@ -49,77 +79,201 @@ function PrintVisitSlipModal({ visit, onClose, onCompleted }) {
 
   return (
     <Modal
-      title={`Print Slip — ${visit.visit_id}`}
-      subtitle={`${visit.patient_name} (${visit.patient_business_id})`}
-      size="lg"
+      title={`Print Slip — ${effectiveVisit.visit_id}`}
+      subtitle={`${effectiveVisit.patient_name} (${effectiveVisit.patient_business_id})`}
+      size="xl"
       onClose={onClose}
       busy={busy}
       footer={
         <>
           <button type="button" className="btn btn-light" onClick={onClose} disabled={busy}>Close</button>
-          <button type="button" className="btn btn-light" onClick={() => window.print()}>
+          <button type="button" className="btn btn-light" onClick={() => window.print()} disabled={loading}>
             <i className="bi bi-printer" /> Print Visit Slip
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setConfirmComplete(true)} disabled={busy}>
-            <i className="bi bi-check2-circle" /> Mark Completed
-          </button>
+          {roleAllowsComplete && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setConfirmComplete(true)}
+              disabled={busy || loading || hasOutstandingWork}
+              title={hasOutstandingWork ? (slip?.outstanding_summary || "Outstanding clinical orders remain") : undefined}
+            >
+              <i className="bi bi-check2-circle" /> Mark Completed
+            </button>
+          )}
         </>
       }
     >
-      <Alert>{error}</Alert>
+      <div className="no-print">
+        <Alert>{error}</Alert>
+        {hasOutstandingWork && (
+          <Alert type="warning">
+            <strong>Cannot complete visit yet:</strong> {slip.outstanding_summary}
+          </Alert>
+        )}
+      </div>
 
       <div className="print-sheet">
         <div className="print-header">
           <div>
             <h2 style={{ fontSize: 19 }}>{APP_NAME} — {APP_SUBTITLE}</h2>
-            <p className="cell-sub">Patient Visit Dispatch &amp; Printing Summary</p>
+            <p className="cell-sub">Patient Visit Clinical Summary &amp; Dispatch Slip</p>
           </div>
           <div style={{ textAlign: "right" }}>
-            <strong style={{ fontSize: 15 }}>{visit.visit_id}</strong>
-            <span className="cell-sub">{formatDateTime(new Date().toISOString())}</span>
+            <strong style={{ fontSize: 15 }}>Visit ID: {effectiveVisit.visit_id}</strong>
+            <span className="cell-sub">Patient ID: {effectiveVisit.patient_business_id}</span>
+            <span className="cell-sub">Printed: {formatDateTime(new Date().toISOString())}</span>
           </div>
         </div>
 
-        <dl className="detail-list" style={{ marginBottom: 18 }}>
-          <div><dt>Patient Name</dt><dd>{visit.patient_name}</dd></div>
-          <div><dt>Patient ID</dt><dd>{visit.patient_business_id}</dd></div>
-          <div><dt>Assigned Doctor</dt><dd>{visit.doctor_name || `Doctor #${visit.doctor_id}`}</dd></div>
-          <div><dt>Priority</dt><dd><StatusBadge value={visit.priority} /></dd></div>
-          <div><dt>Current Stage</dt><dd><StatusBadge value={visit.status} /></dd></div>
-          <div><dt>Visit Created</dt><dd>{formatDateTime(visit.created_at)}</dd></div>
+        <dl className="detail-list print-meta-grid" style={{ marginBottom: 18 }}>
+          <div><dt>Patient Name</dt><dd>{effectiveVisit.patient_name}</dd></div>
+          <div><dt>Patient ID</dt><dd>{effectiveVisit.patient_business_id}</dd></div>
+          <div><dt>Visit ID</dt><dd>{effectiveVisit.visit_id}</dd></div>
+          <div><dt>Assigned Doctor</dt><dd>{effectiveVisit.doctor_name || `Doctor #${effectiveVisit.doctor_id}`}</dd></div>
+          <div><dt>Priority</dt><dd><StatusBadge value={effectiveVisit.priority} /></dd></div>
+          <div><dt>Current Stage</dt><dd><StatusBadge value={effectiveVisit.status} /></dd></div>
+          <div><dt>Visit Created</dt><dd>{formatDateTime(effectiveVisit.created_at)}</dd></div>
         </dl>
 
-        <h3 className="section-title" style={{ marginBottom: 8 }}>Visit Stage Timeline</h3>
         {loading ? (
-          <LoadingBlock text="Loading stage history..." />
-        ) : history.length === 0 ? (
-          <p className="cell-sub">No transition history available.</p>
+          <LoadingBlock text="Loading visit prescriptions, laboratory orders, and timeline..." />
         ) : (
-          <div className="table-wrap" role="region" aria-label="Visit stage history" tabIndex={0}>
-            <table className="table-compact" aria-label="Visit stage history">
-              <thead>
-                <tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Staff</th><th scope="col">Reason</th><th scope="col">Time</th></tr>
-              </thead>
-              <tbody>
-                {history.map((h) => (
-                  <tr key={h.id}>
-                    <td>{h.from_status}</td>
-                    <td className="cell-strong">{h.to_status}</td>
-                    <td>{h.changed_by_name}</td>
-                    <td>{h.reason || "—"}</td>
-                    <td>{formatDateTime(h.changed_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <section className="print-section" aria-labelledby="slip-rx-heading">
+              <div className="print-section-head">
+                <h3 id="slip-rx-heading" className="section-title">Doctor&apos;s Prescriptions</h3>
+              </div>
+              {prescriptions.length === 0 ? (
+                <p className="print-empty-note">No medications prescribed</p>
+              ) : (
+                <div className="table-wrap" role="region" aria-label="Doctor's prescriptions" tabIndex={0}>
+                  <table className="table-compact" aria-label="Doctor's prescriptions">
+                    <thead>
+                      <tr>
+                        <th scope="col">Medication</th>
+                        <th scope="col">Strength</th>
+                        <th scope="col">Dosage</th>
+                        <th scope="col">Route</th>
+                        <th scope="col">Frequency</th>
+                        <th scope="col">Duration</th>
+                        <th scope="col">Quantity</th>
+                        <th scope="col">Instructions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {prescriptions.map((item) => (
+                        <tr key={item.item_id}>
+                          <th scope="row" className="cell-strong">{item.medication_name}</th>
+                          <td>{item.strength || "—"}</td>
+                          <td>{item.dosage}</td>
+                          <td>{item.route || "—"}</td>
+                          <td>{item.frequency}</td>
+                          <td>{item.duration_days ? `${item.duration_days} days` : "—"}</td>
+                          <td className="cell-strong">{formatDecimal(item.quantity)} {item.unit_of_measure}</td>
+                          <td>{item.instructions || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="print-section" aria-labelledby="slip-lab-heading">
+              <div className="print-section-head">
+                <h3 id="slip-lab-heading" className="section-title">Laboratory Investigations</h3>
+              </div>
+              {labInvestigations.length === 0 ? (
+                <p className="print-empty-note">No laboratory investigations ordered</p>
+              ) : (
+                <div className="table-wrap" role="region" aria-label="Laboratory investigations" tabIndex={0}>
+                  <table className="table-compact" aria-label="Laboratory investigations">
+                    <thead>
+                      <tr>
+                        <th scope="col">Test name</th>
+                        <th scope="col">Priority</th>
+                        <th scope="col">Instructions</th>
+                        <th scope="col">Order date/time</th>
+                        <th scope="col">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {labInvestigations.map((lab) => (
+                        <tr key={lab.item_id}>
+                          <th scope="row" className="cell-strong">
+                            {lab.test_name}
+                            {lab.test_code ? <span className="cell-sub">{lab.test_code}</span> : null}
+                          </th>
+                          <td><StatusBadge value={lab.priority} /></td>
+                          <td>{lab.instructions || "—"}</td>
+                          <td>{formatDateTime(lab.ordered_at)}</td>
+                          <td><StatusBadge value={lab.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {hasAnyNotes && (
+              <section className="print-section" aria-labelledby="slip-notes-heading">
+                <div className="print-section-head">
+                  <h3 id="slip-notes-heading" className="section-title">Doctor&apos;s Notes</h3>
+                </div>
+                <div className="print-notes-box">
+                  {doctorNotes.diagnosis && (
+                    <div><strong>Diagnosis:</strong> {doctorNotes.diagnosis}</div>
+                  )}
+                  {doctorNotes.treatment_plan && (
+                    <div><strong>Treatment Plan:</strong> {doctorNotes.treatment_plan}</div>
+                  )}
+                  {doctorNotes.follow_up_notes && (
+                    <div><strong>Consultation &amp; Follow-up Instructions:</strong> {doctorNotes.follow_up_notes}</div>
+                  )}
+                  {doctorNotes.prescription_notes && (
+                    <div><strong>Prescription Remarks:</strong> {doctorNotes.prescription_notes}</div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            <section className="print-section" aria-labelledby="slip-timeline-heading">
+              <div className="print-section-head">
+                <h3 id="slip-timeline-heading" className="section-title">Visit Stage Timeline</h3>
+              </div>
+              {history.length === 0 ? (
+                <p className="cell-sub">No transition history available.</p>
+              ) : (
+                <div className="table-wrap" role="region" aria-label="Visit stage history" tabIndex={0}>
+                  <table className="table-compact" aria-label="Visit stage history">
+                    <thead>
+                      <tr><th scope="col">From</th><th scope="col">To</th><th scope="col">Staff</th><th scope="col">Reason</th><th scope="col">Time</th></tr>
+                    </thead>
+                    <tbody>
+                      {history.map((h) => (
+                        <tr key={h.id}>
+                          <td>{h.from_status}</td>
+                          <td className="cell-strong">{h.to_status}</td>
+                          <td>{h.changed_by_name}</td>
+                          <td>{h.reason || "—"}</td>
+                          <td>{formatDateTime(h.changed_at)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
         )}
       </div>
 
       {confirmComplete && (
         <ConfirmDialog
           title="Complete Visit?"
-          message={`Mark visit ${visit.visit_id} for ${visit.patient_name} as Completed?`}
+          message={`Mark visit ${effectiveVisit.visit_id} for ${effectiveVisit.patient_name} as Completed?`}
           confirmLabel="Mark Completed"
           busy={busy}
           error={error}
@@ -209,10 +363,6 @@ export default function PrintingPage() {
       }
     >
       <Alert>{error}</Alert>
-
-      <Alert type="info">
-        Visit queue and completion are active. Note: dedicated backend endpoints for Printing Assistants to fetch full prescription or lab report payloads (<code>app/modules/printing/router.py</code>) are not yet implemented in the backend.
-      </Alert>
 
       <div className="grid grid-stats">
         <StatCard icon="bi-printer" label="Visits Ready for Printing" value={rows.length} />

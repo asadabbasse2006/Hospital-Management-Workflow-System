@@ -11,6 +11,7 @@ from app.modules.visits import service
 from app.modules.visits.schemas import (
     VisitHistoryRead,
     VisitRead,
+    VisitSlipRead,
 )
 
 
@@ -87,6 +88,23 @@ def read_visit_history(
     db: Session = Depends(get_db),
 ):
     return service.get_visit_history(
+        db,
+        visit_business_id,
+        role_name=current_user.role,
+        user_id=current_user.id,
+    )
+
+
+@router.get(
+    "/{visit_business_id}/slip",
+    response_model=VisitSlipRead,
+)
+def read_visit_slip(
+    visit_business_id: str,
+    current_user: UserPublic = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return service.get_visit_slip(
         db,
         visit_business_id,
         role_name=current_user.role,

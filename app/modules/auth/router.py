@@ -1,5 +1,4 @@
-from datetime import datetime, timedelta, timezone
-import secrets
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
@@ -8,27 +7,34 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.rate_limit import limiter
-from app.db.models import Role, User, UserSession
+from app.db.models import Role, User
 from app.db.session import get_db
 from app.modules.audit import service as audit
 from app.modules.auth import service as auth_service
 from app.modules.auth.dependencies import (
     COOKIE_SECURE,
     SESSION_COOKIE_NAME,
-    SESSION_TTL_HOURS,
-    SESSION_TTL_SECONDS,
     get_current_user,
     require_csrf,
 )
 from app.modules.auth.schemas import (
     CSRFResponse,
+    Disable2FARequest,
+    EmailVerificationChallengeResponse,
+    EmailVerificationRequest,
+    Enable2FARequest,
     LoginRequest,
     LoginResponse,
+    Resend2FARequest,
+    Resend2FAResponse,
+    TwoFactorChallengeResponse,
+    TwoFactorStatusResponse,
     UserPublic,
+    Verify2FARequest,
+    VerifyEmailRequest,
 )
 from app.modules.auth.security import (
     DUMMY_PASSWORD_HASH,
-    hash_session_token,
     verify_password,
 )
 
@@ -36,7 +42,7 @@ from app.modules.auth.security import (
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
-@router.post("/login", response_model=LoginResponse)
+@router.post("/login", response_model=LoginResponse | TwoFactorChallengeResponse)
 @limiter.limit(settings.login_rate_limit_per_ip)
 def login(
     request: Request,
@@ -44,7 +50,7 @@ def login(
     data: LoginRequest,
     db: Session = Depends(get_db),
 ):
-    """Verify credentials and establish a server-side session."""
+    """Verify credentials and either establish a session or issue a 2FA challenge."""
 
     # Lock only the user row, so concurrent attempts count correctly.
     statement = (
@@ -99,54 +105,146 @@ def login(
         db.commit()
         raise generic_failure
 
-    raw_token = secrets.token_urlsafe(32)
-    csrf_token = secrets.token_urlsafe(32)
-    expires_at = now + timedelta(hours=SESSION_TTL_HOURS)
-
-    db.add(
-        UserSession(
-            user_id=user.id,
-            token_hash=hash_session_token(raw_token),
-            csrf_token=csrf_token,
-            expires_at=expires_at,
-            last_seen_at=now,
-            client_type="web",
-            ip_address=audit.client_ip(request),
-            user_agent=(request.headers.get("user-agent") or "")[:255] or None,
+    security_settings = auth_service.get_security_settings(db, user_id=user.id)
+    if security_settings is not None and security_settings.is_2fa_enabled:
+        return auth_service.create_login_2fa_challenge(
+            db,
+            user=user,
+            security_settings=security_settings,
+            now=now,
+            request=request,
+            response=response,
         )
-    )
-    auth_service.record_successful_login(
-        db, user=user, role_name=role_name, now=now, request=request
-    )
 
-    try:
-        db.commit()
-    except SQLAlchemyError:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to establish a session.",
-        ) from None
-
-    response.set_cookie(
-        key=SESSION_COOKIE_NAME,
-        value=raw_token,
-        httponly=True,
-        secure=COOKIE_SECURE,
-        samesite="lax",
-        max_age=SESSION_TTL_SECONDS,
-        path="/",
+    return auth_service.establish_user_session(
+        db,
+        user=user,
+        role_name=role_name,
+        now=now,
+        request=request,
+        response=response,
     )
 
-    return LoginResponse(
-        user=UserPublic(
-            id=user.id,
-            username=user.username,
-            full_name=user.full_name,
-            role=role_name,
-            department_id=user.department_id,
-        ),
-        csrf_token=csrf_token,
+
+@router.post("/verify-2fa", response_model=LoginResponse)
+@limiter.limit(settings.login_rate_limit_per_ip)
+def verify_2fa(
+    request: Request,
+    response: Response,
+    data: Verify2FARequest,
+    db: Session = Depends(get_db),
+):
+    """Verify a login 2FA OTP challenge and establish an authenticated session."""
+    return auth_service.verify_login_2fa_challenge(
+        db,
+        data=data,
+        now=datetime.now(timezone.utc),
+        request=request,
+        response=response,
+    )
+
+
+@router.post("/resend-2fa", response_model=Resend2FAResponse)
+@limiter.limit(settings.login_rate_limit_per_ip)
+def resend_2fa(
+    request: Request,
+    data: Resend2FARequest,
+    db: Session = Depends(get_db),
+):
+    """Resend a new 2FA OTP code for an active login challenge."""
+    return auth_service.resend_login_2fa_challenge(
+        db,
+        data=data,
+        now=datetime.now(timezone.utc),
+        request=request,
+    )
+
+
+@router.get("/2fa/status", response_model=TwoFactorStatusResponse)
+def get_2fa_status(
+    current_user: UserPublic = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the authenticated user's email verification and 2FA settings."""
+    return auth_service.get_user_2fa_status(db, user_id=current_user.id)
+
+
+@router.post(
+    "/email/verification-request",
+    response_model=EmailVerificationChallengeResponse,
+)
+@limiter.limit(settings.login_rate_limit_per_ip)
+def request_email_verification(
+    request: Request,
+    data: EmailVerificationRequest,
+    _csrf: None = Depends(require_csrf),
+    current_user: UserPublic = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Start email verification by sending a one-time code to the target address."""
+    return auth_service.request_email_verification(
+        db,
+        current_user=current_user,
+        data=data,
+        now=datetime.now(timezone.utc),
+        request=request,
+    )
+
+
+@router.post("/email/verify", response_model=TwoFactorStatusResponse)
+@limiter.limit(settings.login_rate_limit_per_ip)
+def verify_email(
+    request: Request,
+    data: VerifyEmailRequest,
+    _csrf: None = Depends(require_csrf),
+    current_user: UserPublic = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Verify the authenticated user's email address with the OTP code."""
+    return auth_service.verify_email_otp(
+        db,
+        current_user=current_user,
+        data=data,
+        now=datetime.now(timezone.utc),
+        request=request,
+    )
+
+
+@router.post("/2fa/enable", response_model=TwoFactorStatusResponse)
+@limiter.limit(settings.login_rate_limit_per_ip)
+def enable_2fa(
+    request: Request,
+    data: Enable2FARequest,
+    _csrf: None = Depends(require_csrf),
+    current_user: UserPublic = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Enable two-factor authentication after verifying the current password."""
+    return auth_service.enable_2fa(
+        db,
+        current_user=current_user,
+        data=data,
+        now=datetime.now(timezone.utc),
+        request=request,
+    )
+
+
+@router.post("/2fa/disable", response_model=TwoFactorStatusResponse)
+@limiter.limit(settings.login_rate_limit_per_ip)
+def disable_2fa(
+    request: Request,
+    data: Disable2FARequest,
+    _csrf: None = Depends(require_csrf),
+    current_user: UserPublic = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Disable two-factor authentication after verifying the current password."""
+    return auth_service.disable_2fa(
+        db,
+        current_user=current_user,
+        data=data,
+        now=datetime.now(timezone.utc),
+        request=request,
     )
 
 

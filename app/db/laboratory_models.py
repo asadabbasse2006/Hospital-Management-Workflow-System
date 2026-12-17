@@ -45,6 +45,12 @@ ITEM_STATUSES = (
     "Cancelled",
 )
 
+ITEM_PRIORITIES = (
+    "Routine",
+    "Urgent",
+    "STAT",
+)
+
 
 class LabTest(Base):
     __tablename__ = "lab_tests"
@@ -134,6 +140,10 @@ class LabOrderItem(Base):
             "'Finalized', 'Cancelled')",
             name="valid_lab_item_status",
         ),
+        CheckConstraint(
+            "priority IN ('Routine', 'Urgent', 'STAT')",
+            name="valid_lab_item_priority",
+        ),
         CheckConstraint("fee >= 0", name="non_negative_fee"),
         # A test may appear once per order unless the earlier line was cancelled.
         Index(
@@ -162,6 +172,12 @@ class LabOrderItem(Base):
     )
     status: Mapped[str] = mapped_column(
         String(30), nullable=False, server_default=text("'Ordered'")
+    )
+    priority: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'Routine'")
+    )
+    instructions: Mapped[str | None] = mapped_column(
+        Text, nullable=True
     )
 
     # Snapshots taken when ordered (BR-22).

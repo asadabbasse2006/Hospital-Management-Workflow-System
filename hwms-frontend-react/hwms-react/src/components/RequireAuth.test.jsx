@@ -79,6 +79,28 @@ describe("RequireAuth", () => {
     expect(screen.getByTestId("reason")).toHaveTextContent("expired");
   });
 
+  it("redirects users who just logged out back to '/' instead of '/login'", () => {
+    authState.current = { status: "anon", user: null, reason: "logout" };
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <Routes>
+          <Route path="/" element={<div>PUBLIC HOME</div>} />
+          <Route path="/login" element={<div>LOGIN PAGE</div>} />
+          <Route
+            path="/dashboard"
+            element={
+              <RequireAuth>
+                <div>DASHBOARD</div>
+              </RequireAuth>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("PUBLIC HOME")).toBeInTheDocument();
+    expect(screen.queryByText("LOGIN PAGE")).not.toBeInTheDocument();
+  });
+
   it("redirects authenticated users without the required role to /dashboard", () => {
     authState.current = { status: "authed", user: { role: ROLES.RECEPTIONIST } };
     renderGuard("/laboratory", ROUTE_ROLES.laboratory);

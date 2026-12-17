@@ -41,12 +41,46 @@ export function AuthProvider({ children }) {
       skipCsrf: true,
       skipAuthRedirect: true,
     });
+
+    if (data?.requires_2fa) {
+      if (!data.challenge_id) {
+        throw new Error("The server returned an incomplete 2FA challenge.");
+      }
+      return { requires2fa: true, challenge: data };
+    }
+
     if (!data?.user) throw new Error("The server returned an unexpected login response.");
     setCsrfToken(data.csrf_token);
     setUser(data.user);
     setStatus("authed");
     setReason(null);
     return data.user;
+  }, []);
+
+  const verify2fa = useCallback(async (challengeId, otp, username) => {
+    const body = { challenge_id: challengeId, otp };
+    if (username) body.username = username;
+    const data = await api("/auth/verify-2fa", {
+      method: "POST",
+      body,
+      skipCsrf: true,
+      skipAuthRedirect: true,
+    });
+    if (!data?.user) throw new Error("The server returned an unexpected verification response.");
+    setCsrfToken(data.csrf_token);
+    setUser(data.user);
+    setStatus("authed");
+    setReason(null);
+    return data.user;
+  }, []);
+
+  const resend2fa = useCallback(async (challengeId) => {
+    return api("/auth/resend-2fa", {
+      method: "POST",
+      body: { challenge_id: challengeId },
+      skipCsrf: true,
+      skipAuthRedirect: true,
+    });
   }, []);
 
   const logout = useCallback(async () => {
@@ -58,9 +92,13 @@ export function AuthProvider({ children }) {
     setReason("logout");
   }, []);
 
+  const clearReason = useCallback(() => {
+    setReason(null);
+  }, []);
+
   const value = useMemo(
-    () => ({ user, status, reason, refresh, login, logout }),
-    [user, status, reason, refresh, login, logout],
+    () => ({ user, status, reason, refresh, login, verify2fa, resend2fa, logout, clearReason }),
+    [user, status, reason, refresh, login, verify2fa, resend2fa, logout, clearReason],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

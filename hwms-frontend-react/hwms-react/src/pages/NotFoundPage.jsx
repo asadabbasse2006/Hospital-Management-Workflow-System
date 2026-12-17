@@ -9,9 +9,14 @@ export default function NotFoundPage() {
         <p className="cell-sub" style={{ marginBottom: 20 }}>
           The page you are looking for does not exist or may have been moved.
         </p>
-        <Link to="/dashboard" className="btn btn-primary">
-          <i className="bi bi-house" /> Go to Dashboard
-        </Link>
+        <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+          <Link to="/" className="btn btn-primary">
+            <i className="bi bi-house" aria-hidden="true" /> Return to Homepage
+          </Link>
+          <Link to="/dashboard" className="btn btn-light">
+            <i className="bi bi-grid-1x2" aria-hidden="true" /> Go to Dashboard
+          </Link>
+        </div>
       </section>
     </div>
   );

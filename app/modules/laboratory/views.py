@@ -16,7 +16,7 @@ from app.db.laboratory_models import (
     Sample,
     SampleTest,
 )
-from app.db.models import Patient, Visit
+from app.db.models import Patient, User, Visit
 from app.modules.auth.schemas import UserPublic
 from app.modules.laboratory import access
 
@@ -31,6 +31,8 @@ def item_views(
     db: Session,
     user: UserPublic,
     items: list[LabOrderItem],
+    *,
+    fallback_instructions: str | None = None,
 ) -> list[dict]:
     """Detailed item dictionaries, with results only where permitted."""
     if not items:
@@ -73,6 +75,8 @@ def item_views(
                 "specimen_type": test.specimen_type,
                 "department_id": item.department_id,
                 "status": item.status,
+                "priority": item.priority or "Routine",
+                "instructions": item.instructions or fallback_instructions,
                 "fee": item.fee,
                 "estimated_tat_minutes": item.estimated_tat_minutes,
                 "sample_code": sample_codes.get(item.id),
@@ -101,6 +105,7 @@ def order_view(
 ) -> dict:
     visit = db.get(Visit, order.visit_pk)
     patient = db.get(Patient, visit.patient_id)
+    ordering_doctor = db.get(User, order.ordered_by_user_id)
 
     items = list(
         db.scalars(
@@ -118,11 +123,19 @@ def order_view(
         "order_id": order.id,
         "order_code": order.order_code,
         "visit_id": visit.visit_id,
+        "visit_priority": visit.priority,
         "patient_id": patient.patient_id,
         "patient_name": patient.patient_name,
+        "ordered_by_user_id": order.ordered_by_user_id,
+        "ordered_by_name": ordering_doctor.full_name if ordering_doctor else None,
         "clinical_notes": order.clinical_notes,
         "created_at": order.created_at,
         "report_id": report.id if report else None,
         "report_code": report.report_code if report else None,
-        "items": item_views(db, user, items),
+        "items": item_views(
+            db,
+            user,
+            items,
+            fallback_instructions=order.clinical_notes,
+        ),
     }

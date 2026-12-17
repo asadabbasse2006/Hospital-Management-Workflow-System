@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 440" role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">Hospital Care and Clinical Workflow Illustration</title>
+  <desc id="heroDesc">Modern hospital facility facade with a medical cross emblem and heartbeat line.</desc>
+  <defs>
+    <linearGradient id="skyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#eaf4fd" />
+      <stop offset="55%" stop-color="#f4f8fc" />
+      <stop offset="100%" stop-color="#dff0fb" />
+    </linearGradient>
+    <linearGradient id="wingGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#eef5fb" />
+    </linearGradient>
+    <linearGradient id="navyGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f2a43" />
+      <stop offset="100%" stop-color="#1f6fb5" />
+    </linearGradient>
+    <linearGradient id="glassGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#d4eafa" />
+      <stop offset="100%" stop-color="#b6dbf6" />
+    </linearGradient>
+  </defs>
+
+  <!-- Soft background card canvas -->
+  <rect width="640" height="440" rx="24" fill="url(#skyGrad)" />
+  <circle cx="536" cy="84" r="54" fill="#d4eafa" opacity="0.65" />
+  <circle cx="96" cy="102" r="36" fill="#d4eafa" opacity="0.45" />
+
+  <!-- Subtle ECG waveform across sky -->
+  <path
+    d="M36 96 H122 L138 70 L156 124 L174 56 L192 112 L206 96 H290"
+    fill="none"
+    stroke="#12a1a6"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.55"
+  />
+
+  <!-- Left & right side wings -->
+  <rect x="86" y="182" width="132" height="186" rx="10" fill="url(#wingGrad)" stroke="#c7dcf0" stroke-width="2" />
+  <rect x="422" y="182" width="132" height="186" rx="10" fill="url(#wingGrad)" stroke="#c7dcf0" stroke-width="2" />
+
+  <!-- Side wing windows (left) -->
+  <g fill="url(#glassGrad)" stroke="#9fc6e8" stroke-width="1.5">
+    <rect x="108" y="208" width="34" height="26" rx="5" />
+    <rect x="156" y="208" width="34" height="26" rx="5" />
+    <rect x="108" y="250" width="34" height="26" rx="5" />
+    <rect x="156" y="250" width="34" height="26" rx="5" />
+    <rect x="108" y="292" width="34" height="26" rx="5" />
+    <rect x="156" y="292" width="34" height="26" rx="5" />
+  </g>
+
+  <!-- Side wing windows (right) -->
+  <g fill="url(#glassGrad)" stroke="#9fc6e8" stroke-width="1.5">
+    <rect x="450" y="208" width="34" height="26" rx="5" />
+    <rect x="498" y="208" width="34" height="26" rx="5" />
+    <rect x="450" y="250" width="34" height="26" rx="5" />
+    <rect x="498" y="250" width="34" height="26" rx="5" />
+    <rect x="450" y="292" width="34" height="26" rx="5" />
+    <rect x="498" y="292" width="34" height="26" rx="5" />
+  </g>
+
+  <!-- Center main hospital tower -->
+  <rect x="202" y="108" width="236" height="260" rx="14" fill="#ffffff" stroke="#b9d4ec" stroke-width="2.5" />
+  <rect x="192" y="98" width="256" height="18" rx="8" fill="url(#navyGrad)" />
+
+  <!-- Medical emblem badge -->
+  <circle cx="320" cy="154" r="28" fill="#eaf4fd" stroke="#1f6fb5" stroke-width="2" />
+  <rect x="313" y="138" width="14" height="32" rx="3" fill="#1f6fb5" />
+  <rect x="304" y="147" width="32" height="14" rx="3" fill="#1f6fb5" />
+
+  <!-- Center tower windows -->
+  <g fill="url(#glassGrad)" stroke="#95c0e6" stroke-width="1.5">
+    <rect x="228" y="198" width="46" height="28" rx="6" />
+    <rect x="297" y="198" width="46" height="28" rx="6" />
+    <rect x="366" y="198" width="46" height="28" rx="6" />
+    <rect x="228" y="242" width="46" height="28" rx="6" />
+    <rect x="297" y="242" width="46" height="28" rx="6" />
+    <rect x="366" y="242" width="46" height="28" rx="6" />
+  </g>
+
+  <!-- Canopy & main entrance -->
+  <rect x="252" y="290" width="136" height="14" rx="6" fill="#1f6fb5" />
+  <rect x="272" y="304" width="96" height="64" rx="6" fill="#d4eafa" stroke="#1f6fb5" stroke-width="2" />
+  <line x1="320" y1="304" x2="320" y2="368" stroke="#1f6fb5" stroke-width="2" />
+
+  <!-- Subtle trees and landscaped foreground -->
+  <ellipse cx="64" cy="346" rx="22" ry="28" fill="#12a1a6" opacity="0.22" />
+  <rect x="61" y="352" width="6" height="18" rx="2" fill="#5d7387" opacity="0.5" />
+  <ellipse cx="578" cy="346" rx="22" ry="28" fill="#12a1a6" opacity="0.22" />
+  <rect x="575" y="352" width="6" height="18" rx="2" fill="#5d7387" opacity="0.5" />
+
+  <!-- Ground plaza line -->
+  <rect x="36" y="368" width="568" height="16" rx="8" fill="#0f2a43" opacity="0.1" />
+  <rect x="234" y="368" width="172" height="8" rx="4" fill="#1f6fb5" opacity="0.28" />
+</svg>

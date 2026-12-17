@@ -66,6 +66,9 @@ const TONES = {
   // Priorities
   Emergency: "danger",
   Normal: "neutral",
+  Routine: "neutral",
+  Urgent: "warning",
+  STAT: "danger",
   // Appointments
   Pending: "warning",
   Booked: "info",
@@ -83,6 +86,7 @@ const TONES = {
   // Pharmacy
   Issued: "info",
   "Partially Dispensed": "warning",
+  Dispensed: "success",
   "Partially Received": "warning",
   Received: "success",
   "Low Stock": "danger",
@@ -193,44 +197,92 @@ export function Tabs({ tabs, active, onChange, idPrefix }) {
 
 export function Modal({ title, subtitle, onClose, busy = false, children, footer, size = "md" }) {
   const ref = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
+  const openerRef = useRef(null);
+  const initialInnerFocusRef = useRef(null);
+
+  // Capture the active trigger element before React commits any child autoFocus.
+  if (openerRef.current === null && typeof document !== "undefined") {
+    openerRef.current = document.activeElement;
+  }
+
   useEffect(() => {
-    const previous = document.activeElement;
+    onCloseRef.current = onClose;
+    busyRef.current = busy;
+  });
+
+  useEffect(() => {
+    const root = ref.current;
+    if (root && root.contains(document.activeElement) && document.activeElement !== root) {
+      initialInnerFocusRef.current = document.activeElement;
+    }
+    const previous =
+      openerRef.current && (!root || !root.contains(openerRef.current))
+        ? openerRef.current
+        : document.activeElement;
+
     const onKey = (event) => {
-      if (event.key === "Escape") { if (!busy) onClose(); return; }
+      if (event.key === "Escape") {
+        if (!busyRef.current) onCloseRef.current?.();
+        return;
+      }
       if (event.key !== "Tab") return;
-      const root = ref.current;
-      if (!root) return;
-      const items = Array.from(root.querySelectorAll(FOCUSABLE)).filter(
+      const currentRoot = ref.current;
+      if (!currentRoot) return;
+      const items = Array.from(currentRoot.querySelectorAll(FOCUSABLE)).filter(
         (el) => !el.closest("[hidden], [inert], [aria-hidden='true']"),
       );
       if (items.length === 0) {
         event.preventDefault();
-        root.focus();
+        currentRoot.focus();
         return;
       }
       const first = items[0];
       const last = items[items.length - 1];
       const active = document.activeElement;
       if (event.shiftKey) {
-        if (active === first || !root.contains(active)) { event.preventDefault(); last.focus(); }
-      } else if (active === last || !root.contains(active)) {
+        if (active === first || !currentRoot.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !currentRoot.contains(active)) {
         event.preventDefault();
         first.focus();
       }
     };
+
     document.addEventListener("keydown", onKey);
     document.body.classList.add("no-scroll");
-    const first = ref.current?.querySelector(FOCUSABLE);
-    (first || ref.current)?.focus();
+
+    // Assign initial focus only once on open; preserve any child that claimed autoFocus.
+    if (root && (!root.contains(document.activeElement) || document.activeElement === root)) {
+      const preferred =
+        (initialInnerFocusRef.current && root.contains(initialInnerFocusRef.current)
+          ? initialInnerFocusRef.current
+          : null) ||
+        root.querySelector(`.modal-body ${FOCUSABLE}`) ||
+        root.querySelector(FOCUSABLE) ||
+        root;
+      preferred?.focus();
+    }
+
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.classList.remove("no-scroll");
-      if (previous && previous.isConnected && typeof previous.focus === "function") previous.focus();
+      if (previous && previous.isConnected && typeof previous.focus === "function") {
+        previous.focus();
+      }
     };
-  }, [busy, onClose]);
+  }, []);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busyRef.current) onCloseRef.current?.();
+      }}
+    >
       <div className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
         <header className="modal-header">
           <div>

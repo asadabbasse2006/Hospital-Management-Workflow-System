@@ -1,19 +1,20 @@
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app.db.session import get_db
 from app.modules.auth.dependencies import (
     get_current_user,
     require_csrf,
     require_roles,
 )
 from app.modules.auth.schemas import UserPublic
-from app.db.session import get_db
 from app.modules.pharmacy.prescriptions import service
 from app.modules.pharmacy.prescriptions.schemas import (
+    FormularyMedicineRead,
+    PrescriptionCancelRequest,
     PrescriptionCreate,
     PrescriptionItemCreate,
     PrescriptionItemRead,
@@ -29,6 +30,43 @@ router = APIRouter(
 )
 
 DoctorUser = Annotated[UserPublic, Depends(require_roles("Doctor"))]
+FormularyReader = Annotated[
+    UserPublic,
+    Depends(require_roles("Doctor", "Pharmacy Assistant", "Admin")),
+]
+
+
+@router.get(
+    "/formulary",
+    response_model=list[FormularyMedicineRead],
+)
+def list_formulary(
+    _current_user: FormularyReader,
+    db: Session = Depends(get_db),
+    search: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=100, ge=1, le=200),
+):
+    return service.list_formulary_medicines(
+        db,
+        search=search,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/visits/{visit_business_id}",
+    response_model=PrescriptionRead,
+)
+def get_visit_prescription(
+    visit_business_id: str,
+    current_user: DoctorUser,
+    db: Session = Depends(get_db),
+):
+    return service.get_visit_prescription_for_doctor(
+        db,
+        visit_business_id,
+        current_user.id,
+    )
 
 
 @router.post(
@@ -132,3 +170,19 @@ def issue_prescription(
     db: Session = Depends(get_db),
 ):
     return service.issue_prescription(db, prescription_id, current_user.id)
+
+
+@router.post(
+    "/{prescription_id}/cancel",
+    response_model=PrescriptionRead,
+    dependencies=[Depends(require_csrf)],
+)
+def cancel_prescription(
+    prescription_id: int,
+    data: PrescriptionCancelRequest,
+    current_user: DoctorUser,
+    db: Session = Depends(get_db),
+):
+    return service.cancel_prescription(
+        db, prescription_id, data, current_user.id
+    )

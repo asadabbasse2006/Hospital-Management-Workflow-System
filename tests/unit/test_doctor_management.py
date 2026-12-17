@@ -232,19 +232,29 @@ def test_fee_update_requires_csrf_token(client, doctor_setup):
     assert response.status_code == 403
 
 
-def test_receptionist_cannot_access_doctor_management(
+def test_receptionist_can_list_doctors_but_cannot_manage_profiles_or_fees(
     client,
     doctor_setup,
 ):
-    login_helper(
+    csrf_token = login_helper(
         client,
         "recep.doctors",
         "RecepPass!1",
     )
 
-    response = client.get("/api/v1/doctors")
+    list_response = client.get("/api/v1/doctors")
+    assert list_response.status_code == 200
 
-    assert response.status_code == 403
+    profile_id = doctor_setup["doctor_profile"].id
+    detail_response = client.get(f"/api/v1/doctors/{profile_id}")
+    assert detail_response.status_code == 403
+
+    fee_response = client.patch(
+        f"/api/v1/doctors/{profile_id}/fee",
+        json={"consultation_fee": "2000.00"},
+        headers={"X-CSRF-Token": csrf_token},
+    )
+    assert fee_response.status_code == 403
 
 
 def test_doctor_cannot_access_doctor_management(

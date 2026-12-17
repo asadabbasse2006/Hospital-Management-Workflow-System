@@ -79,6 +79,75 @@ describe("Modal focus management", () => {
     await userEvent.click(screen.getByText("remove"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  it("preserves input focus while typing even when parent passes a fresh inline onClose or toggles busy", async () => {
+    function ControlledModalForm() {
+      const [open, setOpen] = useState(false);
+      const [email, setEmail] = useState("");
+      const [password, setPassword] = useState("");
+      const [busy, setBusy] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>open-form</button>
+          {open && (
+            <Modal
+              title="Security Modal"
+              busy={busy}
+              onClose={() => setOpen(false)}
+            >
+              <label htmlFor="m-email">Email</label>
+              <input
+                id="m-email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoFocus
+              />
+              <label htmlFor="m-pass">Password</label>
+              <input
+                id="m-pass"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button type="button" onClick={() => setBusy((b) => !b)}>toggle-busy</button>
+            </Modal>
+          )}
+        </div>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(<ControlledModalForm />);
+    const trigger = screen.getByRole("button", { name: "open-form" });
+    await user.click(trigger);
+
+    const emailInput = screen.getByLabelText("Email");
+    const closeBtn = screen.getByRole("button", { name: "Close" });
+    expect(document.activeElement).toBe(emailInput);
+
+    // Type continuously into whatever currently has focus (never re-clicking the input)
+    await user.keyboard("clinician@hospital.example.org");
+    expect(emailInput).toHaveValue("clinician@hospital.example.org");
+    expect(document.activeElement).toBe(emailInput);
+    expect(document.activeElement).not.toBe(closeBtn);
+
+    // Tab to password and type continuously
+    await user.tab();
+    const passInput = screen.getByLabelText("Password");
+    expect(document.activeElement).toBe(passInput);
+    await user.keyboard("MySecurePass!99");
+    expect(passInput).toHaveValue("MySecurePass!99");
+    expect(document.activeElement).toBe(passInput);
+
+    // Toggling busy must not yank focus to Close (X), and closing restores focus to trigger
+    fireEvent.click(screen.getByRole("button", { name: "toggle-busy" }));
+    fireEvent.click(screen.getByRole("button", { name: "toggle-busy" }));
+    expect(document.activeElement).not.toBe(closeBtn);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
 describe("Tabs keyboard accessibility", () => {

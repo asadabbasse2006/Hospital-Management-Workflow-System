@@ -7,9 +7,12 @@ __pycache__/
 .env
 .env.*
 !.env.example
+deploy/nginx/certs/
 *.db
 .coverage
-frontend/node_modules/
+frontend/
+hwms-frontend-react/hwms-react/node_modules/
+hwms-frontend-react/hwms-react/dist/
 node_modules/
 tests/
 docs/

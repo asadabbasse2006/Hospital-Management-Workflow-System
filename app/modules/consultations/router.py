@@ -1,7 +1,6 @@
-
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -13,13 +12,19 @@ from app.modules.auth.dependencies import (
 from app.modules.auth.schemas import UserPublic
 from app.modules.consultations.schemas import (
     ConsultationCreate,
+    ConsultationFinalizeRequest,
+    ConsultationFinalizeResponse,
+    ConsultationOrdersDraftRequest,
+    ConsultationOrdersDraftResponse,
     ConsultationRead,
     ConsultationUpdate,
 )
 from app.modules.consultations.service import (
     complete_consultation,
     create_consultation_draft,
+    finalize_consultation_with_orders,
     get_visit_consultation,
+    save_consultation_orders_draft,
     update_consultation_draft,
 )
 
@@ -88,6 +93,46 @@ def update_draft(
         visit_business_id=visit_business_id,
         data=data,
         doctor_user_id=current_user.id,
+    )
+
+
+@router.put(
+    "/visits/{visit_business_id}/orders-draft",
+    response_model=ConsultationOrdersDraftResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def save_orders_draft(
+    visit_business_id: str,
+    data: ConsultationOrdersDraftRequest,
+    current_user: DoctorUser,
+    db: Session = Depends(get_db),
+):
+    return save_consultation_orders_draft(
+        db=db,
+        visit_business_id=visit_business_id,
+        data=data,
+        current_user=current_user,
+    )
+
+
+@router.post(
+    "/visits/{visit_business_id}/finalize",
+    response_model=ConsultationFinalizeResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def finalize_consultation(
+    visit_business_id: str,
+    data: ConsultationFinalizeRequest,
+    request: Request,
+    current_user: DoctorUser,
+    db: Session = Depends(get_db),
+):
+    return finalize_consultation_with_orders(
+        db=db,
+        visit_business_id=visit_business_id,
+        data=data,
+        current_user=current_user,
+        request=request,
     )
 
 
